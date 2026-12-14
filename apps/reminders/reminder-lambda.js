@@ -451,21 +451,35 @@ async function processPlantReminders() {
             if (row.deleted) continue;
             const catalogItem = catalogMap.get(row.catalogId) || {};
             const effectiveGroup = row.groupOverride || catalogItem.group || row.group || 'indoor';
+            const variant = (catalogItem.variants && catalogItem.variants[effectiveGroup]) || catalogItem;
             
             // Prioritize nickname; fallback to common name or customName
             const plantDisplayName = (row.nickname && row.nickname.trim())
                 ? row.nickname.trim()
                 : (catalogItem.name || row.customName || 'Plant');
 
-            const isSelfWatering = row.potType === 'self-watering';
-            const effectiveWaterFreq = isSelfWatering && catalogItem.selfWaterFreqDays
-                ? catalogItem.selfWaterFreqDays
-                : catalogItem.waterFreqDays;
+            const selfWatering = variant.selfWatering ?? catalogItem.selfWatering;
+            const selfWaterFreqDays = variant.selfWaterFreqDays ?? catalogItem.selfWaterFreqDays;
+            const waterFreqDays = variant.waterFreqDays ?? catalogItem.waterFreqDays;
+            const fertFreqDays = variant.fertFreqDays ?? catalogItem.fertFreqDays;
+            const fertRecommendation = variant.fertRecommendation ?? catalogItem.fertRecommendation;
+
+            const canSelfWater =
+                effectiveGroup !== 'outdoor-garden' &&
+                (selfWatering === 'ideal' || selfWatering === 'caution');
+            const isSelfWatering = canSelfWater && row.potType === 'self-watering';
+            const effectiveWaterFreq = isSelfWatering && selfWaterFreqDays
+                ? selfWaterFreqDays
+                : waterFreqDays;
 
             let isWaterDue = false;
             let isFertDue = false;
 
-            if (effectiveGroup === 'indoor' || (effectiveGroup === 'outdoor-potted' && row.trackWatering)) {
+            const isWaterTracked =
+                effectiveGroup === 'indoor' ||
+                ((effectiveGroup === 'outdoor-potted' || effectiveGroup === 'outdoor-garden') && Boolean(row.trackWatering));
+
+            if (isWaterTracked) {
                 if (effectiveWaterFreq) {
                     const lastWater = latestLogs[`${row.homePlantId}__water`]?.timestamp;
                     const waterUrg = computeUrgency(lastWater, effectiveWaterFreq);
@@ -475,9 +489,9 @@ async function processPlantReminders() {
                 }
             }
 
-            if (catalogItem.fertFreqDays) {
+            if (fertFreqDays) {
                 const lastFert = latestLogs[`${row.homePlantId}__fertilize`]?.timestamp;
-                const fertUrg = computeUrgency(lastFert, catalogItem.fertFreqDays);
+                const fertUrg = computeUrgency(lastFert, fertFreqDays);
                 if (fertUrg.status === 'overdue' || fertUrg.status === 'never' || fertUrg.status === 'due-today') {
                     isFertDue = true;
                 }
@@ -489,7 +503,7 @@ async function processPlantReminders() {
                     isWaterDue,
                     isSelfWatering,
                     isFertDue,
-                    fertRecommendation: catalogItem.fertRecommendation || '',
+                    fertRecommendation: fertRecommendation || '',
                     effectiveGroup,
                 };
                 if (effectiveGroup === 'indoor') overdueIndoor.push(item);

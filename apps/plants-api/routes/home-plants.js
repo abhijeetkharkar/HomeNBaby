@@ -8,6 +8,7 @@ const {
     DeleteCommand,
 } = require('@aws-sdk/lib-dynamodb');
 const { normalizePlantName } = require('../lib/plant-names');
+const { VALID_GROUPS, resolvePlantVariant } = require('../lib/plant-variants');
 
 const HOME_PLANTS_TABLE = process.env.HOME_PLANTS_TABLE_NAME || 'plants-home-plants';
 const CATALOG_TABLE = process.env.CATALOG_TABLE_NAME || 'plants-catalog';
@@ -15,7 +16,6 @@ const STAGING_TABLE = process.env.STAGING_TABLE_NAME || 'plants-staging';
 const CARE_LOGS_V2_TABLE = process.env.CARE_LOGS_V2_TABLE_NAME || 'plants-care-logs-v2';
 
 const INTERNAL_CATALOG_FIELDS = ['normalizedName', 'normalizedScientificName', 'status', 'updatedAt'];
-const VALID_GROUPS = new Set(['indoor', 'outdoor-potted', 'outdoor-garden']);
 
 function cleanCatalogItem(item) {
     const copy = { ...item };
@@ -60,13 +60,17 @@ async function listHomePlantRows(ddb, homeId) {
 
 function mergeHomePlantWithCatalog(homeRow, catalogItem) {
     const nickname = homeRow.nickname ? String(homeRow.nickname).trim() : '';
+    const effectiveGroup = VALID_GROUPS.has(homeRow.groupOverride)
+        ? homeRow.groupOverride
+        : (VALID_GROUPS.has(catalogItem.group) ? catalogItem.group : 'indoor');
+    const resolvedCatalog = resolvePlantVariant(catalogItem, effectiveGroup);
     return {
-        ...catalogItem,
+        ...resolvedCatalog,
         id: homeRow.homePlantId,
         homePlantId: homeRow.homePlantId,
         catalogId: homeRow.catalogId,
         nickname: nickname || undefined,
-        displayName: nickname ? `${catalogItem.name} (${nickname})` : catalogItem.name,
+        displayName: nickname ? `${resolvedCatalog.name} (${nickname})` : resolvedCatalog.name,
         potType: homeRow.potType || 'standard',
         trackWatering: homeRow.trackWatering,
         groupOverride: homeRow.groupOverride,
@@ -90,11 +94,11 @@ function buildComingSoonPlant(homeRow) {
         scientificName: 'Care profile & photography coming soon',
         emoji: '🌱',
         group,
-        waterFreqDays: group === 'outdoor-garden' ? null : [7, 10],
+        waterFreqDays: group === 'outdoor-garden' ? [3, 5] : [7, 10],
         selfWaterFreqDays: group === 'outdoor-garden' ? undefined : [10, 14],
         fertFreqDays: [28, 30],
         fertRecommendation: 'Schultz (10-15-10)',
-        selfWatering: group === 'outdoor-garden' ? 'no' : 'caution',
+        selfWatering: group === 'outdoor-garden' ? undefined : 'caution',
         selfWateringNote: 'Botanical care guide is currently being curated for this plant.',
         notes: [
             'This plant has been added to our botanical staging queue.',
@@ -133,20 +137,21 @@ function createHomePlantsRouter(ddb) {
                 if (cat) {
                     plants.push(mergeHomePlantWithCatalog(row, cat));
                 } else if (row.comingSoon || String(row.catalogId || '').startsWith('staging:')) {
-                    // Check if a catalog plant now matches by normalizedName + group
+                    // Check if a catalog plant now matches by normalizedName (all catalog plants support all 3 variants)
                     const norm = normalizePlantName(row.customName || '');
                     let promoted = null;
                     for (const candidate of catalogMap.values()) {
-                        if (
-                            normalizePlantName(candidate.name) === norm &&
-                            (!row.group || candidate.group === row.group)
-                        ) {
+                        if (normalizePlantName(candidate.name) === norm) {
                             promoted = candidate;
                             break;
                         }
                     }
                     if (promoted) {
-                        plants.push(mergeHomePlantWithCatalog(row, promoted));
+                        const rowWithGroup =
+                            !row.groupOverride && VALID_GROUPS.has(row.group) && row.group !== promoted.group
+                                ? { ...row, groupOverride: row.group }
+                                : row;
+                        plants.push(mergeHomePlantWithCatalog(rowWithGroup, promoted));
                     } else {
                         plants.push(buildComingSoonPlant(row));
                     }
@@ -204,7 +209,7 @@ function createHomePlantsRouter(ddb) {
                     ...(nickname ? { nickname } : {}),
                     potType: entry.potType === 'self-watering' ? 'self-watering' : 'standard',
                     ...(typeof entry.trackWatering === 'boolean' ? { trackWatering: entry.trackWatering } : {}),
-                    ...(entry.groupOverride === 'indoor' || entry.groupOverride === 'outdoor-potted'
+                    ...(VALID_GROUPS.has(entry.groupOverride)
                         ? { groupOverride: entry.groupOverride }
                         : {}),
                     deleted: false,
@@ -341,7 +346,7 @@ function createHomePlantsRouter(ddb) {
             if (typeof updates.trackWatering === 'boolean') {
                 next.trackWatering = updates.trackWatering;
             }
-            if (updates.groupOverride === 'indoor' || updates.groupOverride === 'outdoor-potted') {
+            if (VALID_GROUPS.has(updates.groupOverride)) {
                 next.groupOverride = updates.groupOverride;
             }
             if (typeof updates.deleted === 'boolean') {

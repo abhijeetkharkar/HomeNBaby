@@ -46,7 +46,6 @@ function rankUrgency(u: { status: 'overdue' | 'due-today' | 'due-soon' | 'never'
 }
 
 function getEffectiveGroup(plant: PlantDef, settings: PlantSettings): PlantGroup {
-  if (plant.group === 'outdoor-garden') return 'outdoor-garden';
   return settings.groupOverrides?.[plant.id] || plant.group;
 }
 
@@ -216,11 +215,7 @@ function App() {
       list = list.filter(p => {
         const effectiveGrp = getEffectiveGroup(p, settings);
         const isWaterActive =
-          effectiveGrp === 'indoor'
-            ? true
-            : effectiveGrp === 'outdoor-garden'
-            ? false
-            : Boolean(settings.trackWateringOverrides[p.id]);
+          effectiveGrp === 'indoor' ? true : Boolean(settings.trackWateringOverrides[p.id]);
         if (!isWaterActive) return false;
 
         const isSw = settings.potTypeOverrides[p.id] === 'self-watering';
@@ -311,17 +306,9 @@ function App() {
       const grpA = getEffectiveGroup(a, settings);
       const grpB = getEffectiveGroup(b, settings);
       const isWaterA =
-        grpA === 'indoor'
-          ? true
-          : grpA === 'outdoor-garden'
-          ? false
-          : Boolean(settings.trackWateringOverrides[a.id]);
+        grpA === 'indoor' ? true : Boolean(settings.trackWateringOverrides[a.id]);
       const isWaterB =
-        grpB === 'indoor'
-          ? true
-          : grpB === 'outdoor-garden'
-          ? false
-          : Boolean(settings.trackWateringOverrides[b.id]);
+        grpB === 'indoor' ? true : Boolean(settings.trackWateringOverrides[b.id]);
       const isSwA = settings.potTypeOverrides[a.id] === 'self-watering';
       const isSwB = settings.potTypeOverrides[b.id] === 'self-watering';
       const uA = getPlantUrgency(a, latestLogs, activeTaskFilter, isSwA, isWaterA, grpA);
@@ -726,8 +713,6 @@ function App() {
                 isWaterTrackingActive={
                   effectiveGrp === 'indoor'
                     ? true
-                    : effectiveGrp === 'outdoor-garden'
-                    ? false
                     : Boolean(settings.trackWateringOverrides[plant.id])
                 }
                 onToggleWaterTracking={setTrackWatering}
@@ -762,8 +747,6 @@ function App() {
           isWaterTrackingActive={
             getEffectiveGroup(modalPlant, settings) === 'indoor'
               ? true
-              : getEffectiveGroup(modalPlant, settings) === 'outdoor-garden'
-              ? false
               : Boolean(settings.trackWateringOverrides[modalPlant.id])
           }
           onConfirm={handleConfirmLog}

@@ -278,3 +278,96 @@ test('POST /plants/my-plants/request stages unknown plant in plants-staging and 
         assert.strictEqual(listRes.plants[0].comingSoon, true);
     });
 });
+
+test('environment variants: resolves indoor, outdoor-potted, and outdoor-garden care fields cleanly on add & patch', async () => {
+    const ddb = createFakeDdb();
+    ddb.catalog.set('tomato', {
+        plantId: 'tomato',
+        name: 'Tomato',
+        scientificName: 'Solanum lycopersicum',
+        group: 'outdoor-garden',
+        waterFreqDays: [2, 3],
+        fertFreqDays: [14, 21],
+        fertRecommendation: 'Espoma Garden-tone',
+        fertFreqDays2: [28, 30],
+        fertRecommendation2: 'Epsom salt',
+        soilType: 'Rich raised bed compost blend',
+        notes: ['Stake early'],
+        status: 'published',
+        variants: {
+            'outdoor-garden': {
+                suitability: 'ideal',
+                lightRequirements: 'Full Sun (30,000–100,000+ Lux)',
+                waterFreqDays: [2, 3],
+                fertFreqDays: [14, 21],
+                fertRecommendation: 'Espoma Garden-tone',
+                fertFreqDays2: [28, 30],
+                fertRecommendation2: 'Epsom salt',
+                soilType: 'Rich raised bed compost blend',
+                notes: ['Stake early in raised bed'],
+            },
+            'outdoor-potted': {
+                suitability: 'ideal',
+                lightRequirements: 'Full Sun (30,000–100,000+ Lux)',
+                waterFreqDays: [1, 2],
+                fertFreqDays: [14, 14],
+                fertRecommendation: 'AgroThrive General',
+                selfWatering: 'ideal',
+                selfWaterFreqDays: [4, 7],
+                selfWateringNote: 'Prevents blossom-end rot from uneven container moisture.',
+                soilType: 'Large 15-gal container potting mix with perlite',
+                pebbleRule: 'Use straw mulch rather than rocks.',
+                notes: ['Use at least a 15-gallon pot'],
+            },
+            'indoor': {
+                suitability: 'possible',
+                lightRequirements: 'Strong Full-Spectrum Grow Light (15,000+ Lux)',
+                waterFreqDays: [3, 5],
+                fertFreqDays: [14, 21],
+                fertRecommendation: 'Schultz (10-15-10)',
+                selfWatering: 'ideal',
+                selfWaterFreqDays: [7, 10],
+                selfWateringNote: 'Great for indoor dwarf varieties.',
+                soilType: 'Lightweight sterile indoor potting mix',
+                pebbleRule: 'Bare soil is best.',
+                warning: 'Requires dwarf variety, strong grow lights, and hand pollination indoors',
+                notes: ['Gently shake flowers to pollinate indoors'],
+            },
+        },
+    });
+
+    await withServer(ddb, async base => {
+        // Add Tomato directly as indoor variant
+        const addRes = await fetch(`${base}/plants/my-plants`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', 'x-home-id': 'home-1' },
+            body: JSON.stringify({
+                items: [{ catalogId: 'tomato', groupOverride: 'indoor', nickname: 'Kitchen Hydro' }],
+            }),
+        });
+        assert.strictEqual(addRes.status, 201);
+        const { added } = await addRes.json();
+        assert.strictEqual(added[0].groupOverride, 'indoor');
+        assert.strictEqual(added[0].suitability, 'possible');
+        assert.deepStrictEqual(added[0].waterFreqDays, [3, 5]);
+        assert.strictEqual(added[0].fertRecommendation, 'Schultz (10-15-10)');
+        assert.strictEqual(added[0].fertRecommendation2, undefined);
+        assert.match(added[0].warning, /grow lights/i);
+
+        // Switch Tomato to outdoor-garden (Raised Bed) via PATCH
+        const patchRes = await fetch(`${base}/plants/my-plants/tomato`, {
+            method: 'PATCH',
+            headers: { 'content-type': 'application/json', 'x-home-id': 'home-1' },
+            body: JSON.stringify({ groupOverride: 'outdoor-garden' }),
+        });
+        assert.strictEqual(patchRes.status, 200);
+        const { plant } = await patchRes.json();
+        assert.strictEqual(plant.groupOverride, 'outdoor-garden');
+        assert.strictEqual(plant.suitability, 'ideal');
+        assert.deepStrictEqual(plant.waterFreqDays, [2, 3]);
+        assert.strictEqual(plant.fertRecommendation, 'Espoma Garden-tone');
+        assert.strictEqual(plant.fertRecommendation2, 'Epsom salt');
+        assert.strictEqual(plant.warning, undefined);
+        assert.strictEqual(plant.selfWatering, undefined);
+    });
+});

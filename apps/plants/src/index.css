@@ -2572,3 +2572,60 @@ body {
   color: #dc2626;
   background: #fef2f2;
 }
+
+/* ── Environment Variant Selector & Suitability Warnings ─── */
+.env-type-selector {
+  flex-wrap: wrap;
+}
+
+.env-type-selector .pot-selector-btn {
+  padding: 0.42rem 0.5rem;
+  font-size: 0.74rem;
+}
+
+.env-suitability-icon {
+  margin-left: 0.15rem;
+  font-size: 0.72rem;
+}
+
+.env-warning-callout {
+  margin-top: 0.5rem;
+  padding: 0.55rem 0.7rem;
+  border-radius: 8px;
+  font-size: 0.78rem;
+  line-height: 1.4;
+}
+
+.env-warning-danger {
+  background: #fef2f2;
+  color: #991b1b;
+  border: 1px solid #fca5a5;
+}
+
+.env-warning-caution {
+  background: #fffbeb;
+  color: #92400e;
+  border: 1px solid #fcd34d;
+}
+
+.catalog-suit-tag {
+  display: inline-block;
+  margin-left: 0.4rem;
+  padding: 0.1rem 0.42rem;
+  border-radius: 99px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  vertical-align: middle;
+}
+
+.catalog-suit-possible {
+  background: #fef3c7;
+  color: #b45309;
+  border: 1px solid #fcd34d;
+}
+
+.catalog-suit-not-recommended {
+  background: #fee2e2;
+  color: #b91c1c;
+  border: 1px solid #fca5a5;
+}
