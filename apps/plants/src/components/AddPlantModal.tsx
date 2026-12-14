@@ -1,6 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import type { CatalogPlantItem } from '../hooks/useCareApi';
-import type { PlantGroup } from '../data/plants';
+import { resolvePlantVariant, type EnvironmentSuitability, type PlantGroup } from '../data/plants';
 
 interface Props {
   homeName: string;
@@ -11,6 +11,7 @@ interface Props {
       catalogId: string;
       nickname?: string;
       potType?: 'self-watering' | 'standard';
+      groupOverride?: PlantGroup;
     }>,
   ) => Promise<unknown>;
   onRequestUnknownPlant: (req: {
@@ -20,6 +21,22 @@ interface Props {
     potType?: 'self-watering' | 'standard';
   }) => Promise<unknown>;
   onClose: () => void;
+}
+
+const ENV_OPTIONS: Array<{ key: PlantGroup; label: string; emoji: string }> = [
+  { key: 'indoor', label: 'Indoor', emoji: '🏠' },
+  { key: 'outdoor-potted', label: 'Outdoor Potted', emoji: '🪴' },
+  { key: 'outdoor-garden', label: 'Garden Bed', emoji: '🌾' },
+];
+
+function getVariantSuitability(plant: CatalogPlantItem, env: PlantGroup): EnvironmentSuitability {
+  return plant.variants?.[env]?.suitability || (plant.group === env ? 'ideal' : 'possible');
+}
+
+function suitabilityIcon(suitability: EnvironmentSuitability): string {
+  if (suitability === 'ideal') return '✅';
+  if (suitability === 'possible') return '⚠️';
+  return '⛔';
 }
 
 export function AddPlantModal({
@@ -33,6 +50,7 @@ export function AddPlantModal({
   const [groupFilter, setGroupFilter] = useState<'all' | PlantGroup>('all');
   const [search, setSearch] = useState('');
   const [pickedPlant, setPickedPlant] = useState<CatalogPlantItem | null>(null);
+  const [selectedGroup, setSelectedGroup] = useState<PlantGroup>('indoor');
   const [nickname, setNickname] = useState('');
   const [potType, setPotType] = useState<'standard' | 'self-watering'>('standard');
   const [requestGroup, setRequestGroup] = useState<PlantGroup>('indoor');
@@ -42,15 +60,35 @@ export function AddPlantModal({
 
   const filteredCatalog = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return catalog
-      .filter(p => groupFilter === 'all' || p.group === groupFilter)
+    const matches = catalog
+      .filter(p => {
+        if (groupFilter === 'all') return true;
+        if (q) return true; // When searching by name, search entire catalog so existing plants are always found
+        if (p.group === groupFilter) return true;
+        const suit = p.variants?.[groupFilter]?.suitability;
+        return suit === 'ideal' || suit === 'possible';
+      })
       .filter(
         p =>
           !q ||
           p.name.toLowerCase().includes(q) ||
           (p.scientificName && p.scientificName.toLowerCase().includes(q)),
       );
+
+    if (groupFilter !== 'all') {
+      const rank = (s: EnvironmentSuitability) => (s === 'ideal' ? 0 : s === 'possible' ? 1 : 2);
+      matches.sort((a, b) => {
+        const diff = rank(getVariantSuitability(a, groupFilter)) - rank(getVariantSuitability(b, groupFilter));
+        return diff !== 0 ? diff : a.name.localeCompare(b.name);
+      });
+    }
+    return matches;
   }, [catalog, groupFilter, search]);
+
+  const activePickedPlant = useMemo(() => {
+    if (!pickedPlant) return null;
+    return resolvePlantVariant(pickedPlant, selectedGroup);
+  }, [pickedPlant, selectedGroup]);
 
   const handleAddPicked = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -60,11 +98,13 @@ export function AddPlantModal({
     setMessage(null);
     try {
       const catalogId = pickedPlant.plantId || pickedPlant.id;
+      const effectivePotType = selectedGroup === 'outdoor-garden' ? 'standard' : potType;
       await onAddPlants([
         {
           catalogId,
           ...(nickname.trim() ? { nickname: nickname.trim() } : {}),
-          potType,
+          potType: effectivePotType,
+          groupOverride: selectedGroup,
         },
       ]);
       setMessage(
@@ -106,9 +146,9 @@ export function AddPlantModal({
   };
 
   const canSelfWaterPicked =
-    pickedPlant &&
-    pickedPlant.group !== 'outdoor-garden' &&
-    (pickedPlant.selfWatering === 'ideal' || pickedPlant.selfWatering === 'caution');
+    activePickedPlant &&
+    selectedGroup !== 'outdoor-garden' &&
+    (activePickedPlant.selfWatering === 'ideal' || activePickedPlant.selfWatering === 'caution');
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
@@ -169,6 +209,47 @@ export function AddPlantModal({
               </div>
 
               <div className="auth-field" style={{ marginTop: '0.85rem' }}>
+                <label className="auth-label">Growing Environment</label>
+                <div className="pot-type-selector env-type-selector">
+                  {ENV_OPTIONS.map(opt => {
+                    const suit = getVariantSuitability(pickedPlant, opt.key);
+                    return (
+                      <button
+                        key={opt.key}
+                        type="button"
+                        className={`pot-selector-btn ${selectedGroup === opt.key ? 'active' : ''}`}
+                        onClick={() => {
+                          setSelectedGroup(opt.key);
+                          if (opt.key === 'outdoor-garden') setPotType('standard');
+                        }}
+                      >
+                        {opt.emoji} {opt.label}{' '}
+                        {pickedPlant.variants?.[opt.key] && (
+                          <span className="env-suitability-icon" title={`Suitability: ${suit}`}>
+                            {suitabilityIcon(suit)}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {activePickedPlant && activePickedPlant.suitability === 'not-recommended' && (
+                  <div className="env-warning-callout env-warning-danger" role="alert">
+                    <strong>⛔ Not Recommended for {ENV_OPTIONS.find(o => o.key === selectedGroup)?.label}:</strong>{' '}
+                    {activePickedPlant.warning ||
+                      'This plant does not thrive in this environment. Consider switching to an ideal environment.'}
+                  </div>
+                )}
+
+                {activePickedPlant && activePickedPlant.suitability === 'possible' && activePickedPlant.warning && (
+                  <div className="env-warning-callout env-warning-caution" role="status">
+                    <strong>⚠️ Possible with Extra Care:</strong> {activePickedPlant.warning}
+                  </div>
+                )}
+              </div>
+
+              <div className="auth-field" style={{ marginTop: '0.85rem' }}>
                 <label className="auth-label" htmlFor="add-plant-nickname">
                   Nickname / Location (Optional)
                 </label>
@@ -186,12 +267,12 @@ export function AddPlantModal({
                 </span>
               </div>
 
-              {canSelfWaterPicked && (
+              {canSelfWaterPicked && activePickedPlant && (
                 <label className="user-toggle-row" style={{ marginTop: '0.75rem' }}>
                   <div>
                     <div className="user-toggle-label">💧 Self-Watering Pot</div>
                     <div className="user-toggle-sub">
-                      Uses reservoir refill intervals ({pickedPlant.selfWaterFreqDays?.join('-')}d)
+                      Uses reservoir refill intervals ({activePickedPlant.selfWaterFreqDays?.join('-')}d)
                     </div>
                   </div>
                   <input
@@ -257,6 +338,10 @@ export function AddPlantModal({
                 <div className="add-plant-catalog-list">
                   {filteredCatalog.map(plant => {
                     const id = plant.plantId || plant.id;
+                    const tabSuit =
+                      groupFilter !== 'all' && plant.variants?.[groupFilter]
+                        ? getVariantSuitability(plant, groupFilter)
+                        : null;
                     return (
                       <button
                         key={id}
@@ -264,6 +349,7 @@ export function AddPlantModal({
                         className="add-plant-catalog-row"
                         onClick={() => {
                           setPickedPlant(plant);
+                          setSelectedGroup(groupFilter !== 'all' ? groupFilter : plant.group);
                           setNickname('');
                           setPotType('standard');
                         }}
@@ -280,7 +366,17 @@ export function AddPlantModal({
                             <div className="onboarding-tile-emoji">{plant.emoji}</div>
                           )}
                           <div className="onboarding-tile-meta">
-                            <div className="onboarding-tile-name">{plant.name}</div>
+                            <div className="onboarding-tile-name">
+                              {plant.name}
+                              {tabSuit && tabSuit !== 'ideal' && (
+                                <span
+                                  className={`catalog-suit-tag catalog-suit-${tabSuit}`}
+                                  title={plant.variants?.[groupFilter as PlantGroup]?.warning}
+                                >
+                                  {tabSuit === 'possible' ? '⚠️ Possible' : '⛔ Not Ideal'}
+                                </span>
+                              )}
+                            </div>
                             {plant.scientificName && (
                               <div className="onboarding-tile-sci">{plant.scientificName}</div>
                             )}

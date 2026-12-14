@@ -50,7 +50,13 @@ function createCatalogRouter(ddb) {
             const { group } = req.query;
 
             let items = await scanPublished(ddb);
-            if (group) items = items.filter(item => item.group === group);
+            if (group) {
+                items = items.filter(
+                    item =>
+                        item.group === group ||
+                        (item.variants?.[group] && item.variants[group].suitability !== 'not-recommended')
+                );
+            }
             if (q) items = items.filter(item => matchesQuery(item, q));
 
             items.sort((a, b) => a.name.localeCompare(b.name));

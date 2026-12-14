@@ -1,9 +1,10 @@
 import { useState, useMemo } from 'react';
 import type { CatalogPlantItem } from '../hooks/useCareApi';
-import type { PlantGroup } from '../data/plants';
+import { resolvePlantVariant, type EnvironmentSuitability, type PlantGroup } from '../data/plants';
 
 interface SelectedEntry {
   catalogId: string;
+  group: PlantGroup;
   nickname: string;
   potType: 'standard' | 'self-watering';
 }
@@ -24,6 +25,7 @@ interface Props {
       catalogId: string;
       nickname?: string;
       potType?: 'self-watering' | 'standard';
+      groupOverride?: PlantGroup;
     }>,
   ) => Promise<unknown>;
   onRequestUnknownPlant: (req: {
@@ -80,25 +82,42 @@ export function OnboardingWizard({
 
   const groupPlants = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return catalog
-      .filter(p => p.group === currentStep.group)
+    const suitForStep = (p: CatalogPlantItem): EnvironmentSuitability =>
+      p.variants?.[currentStep.group]?.suitability || (p.group === currentStep.group ? 'ideal' : 'not-recommended');
+
+    const matches = catalog
+      .filter(p => {
+        if (q) return true; // Search across all catalog plants so users can find existing entries
+        if (p.group === currentStep.group) return true;
+        const suit = p.variants?.[currentStep.group]?.suitability;
+        return suit === 'ideal' || suit === 'possible';
+      })
       .filter(
         p =>
           !q ||
           p.name.toLowerCase().includes(q) ||
           (p.scientificName && p.scientificName.toLowerCase().includes(q)),
       );
+
+    const rank = (s: EnvironmentSuitability) => (s === 'ideal' ? 0 : s === 'possible' ? 1 : 2);
+    matches.sort((a, b) => {
+      const diff = rank(suitForStep(a)) - rank(suitForStep(b));
+      return diff !== 0 ? diff : a.name.localeCompare(b.name);
+    });
+    return matches;
   }, [catalog, currentStep.group, search]);
 
   const togglePlant = (plant: CatalogPlantItem) => {
     const id = plant.plantId || plant.id;
+    const key = `${currentStep.group}::${id}`;
     setSelected(prev => {
       const next = { ...prev };
-      if (next[id]) {
-        delete next[id];
+      if (next[key]) {
+        delete next[key];
       } else {
-        next[id] = {
+        next[key] = {
           catalogId: id,
+          group: currentStep.group,
           nickname: '',
           potType: 'standard',
         };
@@ -107,12 +126,12 @@ export function OnboardingWizard({
     });
   };
 
-  const updateSelected = (catalogId: string, patch: Partial<SelectedEntry>) => {
+  const updateSelected = (selectionKey: string, patch: Partial<SelectedEntry>) => {
     setSelected(prev => {
-      if (!prev[catalogId]) return prev;
+      if (!prev[selectionKey]) return prev;
       return {
         ...prev,
-        [catalogId]: { ...prev[catalogId], ...patch },
+        [selectionKey]: { ...prev[selectionKey], ...patch },
       };
     });
   };
@@ -148,7 +167,8 @@ export function OnboardingWizard({
       const items = Object.values(selected).map(s => ({
         catalogId: s.catalogId,
         ...(s.nickname.trim() ? { nickname: s.nickname.trim() } : {}),
-        potType: s.potType,
+        potType: s.group === 'outdoor-garden' ? ('standard' as const) : s.potType,
+        groupOverride: s.group,
       }));
       if (items.length > 0) {
         await onAddPlants(items);
@@ -262,15 +282,18 @@ export function OnboardingWizard({
           <div className="onboarding-grid">
             {groupPlants.map(plant => {
               const id = plant.plantId || plant.id;
-              const entry = selected[id];
+              const selectionKey = `${currentStep.group}::${id}`;
+              const entry = selected[selectionKey];
               const isSelected = Boolean(entry);
+              const stepVariant = resolvePlantVariant(plant, currentStep.group);
+              const suit = plant.variants?.[currentStep.group]?.suitability;
               const canSelfWater =
                 currentStep.group !== 'outdoor-garden' &&
-                (plant.selfWatering === 'ideal' || plant.selfWatering === 'caution');
+                (stepVariant.selfWatering === 'ideal' || stepVariant.selfWatering === 'caution');
 
               return (
                 <div
-                  key={id}
+                  key={selectionKey}
                   className={`onboarding-plant-tile ${isSelected ? 'selected' : ''}`}
                   onClick={() => togglePlant(plant)}
                 >
@@ -286,7 +309,14 @@ export function OnboardingWizard({
                       <div className="onboarding-tile-emoji">{plant.emoji}</div>
                     )}
                     <div className="onboarding-tile-meta">
-                      <div className="onboarding-tile-name">{plant.name}</div>
+                      <div className="onboarding-tile-name">
+                        {plant.name}
+                        {suit && suit !== 'ideal' && (
+                          <span className={`catalog-suit-tag catalog-suit-${suit}`}>
+                            {suit === 'possible' ? '⚠️' : '⛔'}
+                          </span>
+                        )}
+                      </div>
                       {plant.scientificName && (
                         <div className="onboarding-tile-sci">{plant.scientificName}</div>
                       )}
@@ -301,12 +331,22 @@ export function OnboardingWizard({
                       className="onboarding-tile-options"
                       onClick={e => e.stopPropagation()}
                     >
+                      {suit === 'not-recommended' && (
+                        <div className="env-warning-callout env-warning-danger">
+                          ⛔ {stepVariant.warning || 'Not recommended for this environment.'}
+                        </div>
+                      )}
+                      {suit === 'possible' && stepVariant.warning && (
+                        <div className="env-warning-callout env-warning-caution">
+                          ⚠️ {stepVariant.warning}
+                        </div>
+                      )}
                       <input
                         type="text"
                         className="onboarding-mini-input"
                         placeholder="Optional nickname (e.g. Living Room)"
                         value={entry.nickname}
-                        onChange={e => updateSelected(id, { nickname: e.target.value })}
+                        onChange={e => updateSelected(selectionKey, { nickname: e.target.value })}
                         maxLength={40}
                       />
                       {canSelfWater && (
@@ -315,7 +355,7 @@ export function OnboardingWizard({
                             type="checkbox"
                             checked={entry.potType === 'self-watering'}
                             onChange={e =>
-                              updateSelected(id, {
+                              updateSelected(selectionKey, {
                                 potType: e.target.checked ? 'self-watering' : 'standard',
                               })
                             }

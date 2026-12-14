@@ -23,7 +23,26 @@ const CANONICAL_FERTILIZERS = new Set([
 ]);
 
 const VALID_GROUPS = new Set(['indoor', 'outdoor-potted', 'outdoor-garden']);
+const REQUIRED_VARIANTS = ['indoor', 'outdoor-potted', 'outdoor-garden'];
 const VALID_SELF_WATERING = new Set(['ideal', 'caution', 'never']);
+const VALID_SUITABILITY = new Set(['ideal', 'possible', 'not-recommended']);
+const VARIANT_MIRROR_FIELDS = [
+  'suitability',
+  'lightRequirements',
+  'waterFreqDays',
+  'fertFreqDays',
+  'fertRecommendation',
+  'fertFreqDays2',
+  'fertRecommendation2',
+  'altFertilizers',
+  'selfWatering',
+  'selfWaterFreqDays',
+  'selfWateringNote',
+  'soilType',
+  'pebbleRule',
+  'warning',
+  'notes',
+];
 
 function normalizePlantName(name) {
   return String(name ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
@@ -78,6 +97,69 @@ function parseArgs(argv) {
   };
 }
 
+function validateVariant(variant, envKey, parentLabel) {
+  const errors = [];
+  const label = `${parentLabel}.variants["${envKey}"]`;
+
+  if (!variant || typeof variant !== 'object') {
+    return [`${label}: missing required environment variant`];
+  }
+  if (!VALID_SUITABILITY.has(variant.suitability)) {
+    errors.push(`${label}: "suitability" must be "ideal", "possible", or "not-recommended"`);
+  }
+  if (variant.suitability === 'not-recommended' && (!variant.warning || String(variant.warning).trim().length < 15)) {
+    errors.push(`${label}: "warning" (at least 15 chars explaining why this environment is unsuitable) is REQUIRED when suitability is "not-recommended"`);
+  }
+  if (!variant.lightRequirements) {
+    errors.push(`${label}: "lightRequirements" is required`);
+  }
+  if (!Array.isArray(variant.waterFreqDays) || variant.waterFreqDays.length !== 2) {
+    errors.push(`${label}: "waterFreqDays" must be a [min, max] number tuple`);
+  }
+  if (!Array.isArray(variant.fertFreqDays) || variant.fertFreqDays.length !== 2) {
+    errors.push(`${label}: "fertFreqDays" must be a [min, max] number tuple`);
+  }
+  if (!CANONICAL_FERTILIZERS.has(variant.fertRecommendation)) {
+    errors.push(`${label}: "fertRecommendation" ("${variant.fertRecommendation}") must be one of: ${Array.from(CANONICAL_FERTILIZERS).join(', ')}`);
+  }
+  if (variant.fertRecommendation2 && !CANONICAL_FERTILIZERS.has(variant.fertRecommendation2)) {
+    errors.push(`${label}: "fertRecommendation2" ("${variant.fertRecommendation2}") must be a canonical fertilizer`);
+  }
+  if (Array.isArray(variant.altFertilizers)) {
+    for (const alt of variant.altFertilizers) {
+      if (!CANONICAL_FERTILIZERS.has(alt)) {
+        errors.push(`${label}: altFertilizer "${alt}" must be a canonical fertilizer`);
+      }
+    }
+  }
+  if (!variant.soilType) {
+    errors.push(`${label}: "soilType" is required`);
+  }
+  if (!Array.isArray(variant.notes) || variant.notes.length < 2) {
+    errors.push(`${label}: "notes" must be an array of at least 2 care tips`);
+  }
+
+  if (envKey === 'indoor' || envKey === 'outdoor-potted') {
+    if (!VALID_SELF_WATERING.has(variant.selfWatering)) {
+      errors.push(`${label}: "selfWatering" must be ideal, caution, or never for ${envKey}`);
+    }
+    if (
+      (variant.selfWatering === 'ideal' || variant.selfWatering === 'caution') &&
+      (!Array.isArray(variant.selfWaterFreqDays) || variant.selfWaterFreqDays.length !== 2)
+    ) {
+      errors.push(`${label}: "selfWaterFreqDays" is required when selfWatering is "${variant.selfWatering}"`);
+    }
+    if (!variant.selfWateringNote) {
+      errors.push(`${label}: "selfWateringNote" is required for ${envKey}`);
+    }
+    if (!variant.pebbleRule) {
+      errors.push(`${label}: "pebbleRule" is required for ${envKey}`);
+    }
+  }
+
+  return errors;
+}
+
 function validatePlantSchema(plant, index) {
   const errors = [];
   const label = `Item[${index}] (${plant.id || plant.name || 'unknown'})`;
@@ -94,53 +176,33 @@ function validatePlantSchema(plant, index) {
   if (!plant.emoji) {
     errors.push(`${label}: "emoji" is required`);
   }
-  if (plant.imageUrl !== `/plants/${plant.id}.jpg`) {
-    errors.push(`${label}: "imageUrl" must be "/plants/${plant.id}.jpg" (got "${plant.imageUrl}")`);
+  const expectedImgPrefix = `/plants/${plant.id}.jpg`;
+  if (
+    !plant.imageUrl ||
+    (plant.imageUrl !== expectedImgPrefix &&
+      !new RegExp(`^/plants/${plant.id}\\.jpg\\?v=\\d+$`).test(plant.imageUrl))
+  ) {
+    errors.push(`${label}: "imageUrl" must be "${expectedImgPrefix}" (with optional ?v=<timestamp>) (got "${plant.imageUrl}")`);
   }
   if (!VALID_GROUPS.has(plant.group)) {
     errors.push(`${label}: "group" must be indoor, outdoor-potted, or outdoor-garden`);
   }
-  if (!plant.lightRequirements) {
-    errors.push(`${label}: "lightRequirements" is required`);
-  }
-  if (!Array.isArray(plant.fertFreqDays) || plant.fertFreqDays.length !== 2) {
-    errors.push(`${label}: "fertFreqDays" must be a [min, max] number tuple`);
-  }
-  if (!CANONICAL_FERTILIZERS.has(plant.fertRecommendation)) {
-    errors.push(`${label}: "fertRecommendation" ("${plant.fertRecommendation}") must be one of: ${Array.from(CANONICAL_FERTILIZERS).join(', ')}`);
-  }
-  if (plant.fertRecommendation2 && !CANONICAL_FERTILIZERS.has(plant.fertRecommendation2)) {
-    errors.push(`${label}: "fertRecommendation2" ("${plant.fertRecommendation2}") must be a canonical fertilizer`);
-  }
-  if (Array.isArray(plant.altFertilizers)) {
-    for (const alt of plant.altFertilizers) {
-      if (!CANONICAL_FERTILIZERS.has(alt)) {
-        errors.push(`${label}: altFertilizer "${alt}" must be a canonical fertilizer`);
+
+  if (!plant.variants || typeof plant.variants !== 'object') {
+    errors.push(`${label}: "variants" object with indoor, outdoor-potted, and outdoor-garden is required`);
+  } else {
+    let hasIdeal = false;
+    for (const envKey of REQUIRED_VARIANTS) {
+      errors.push(...validateVariant(plant.variants[envKey], envKey, label));
+      if (plant.variants[envKey]?.suitability === 'ideal') {
+        hasIdeal = true;
       }
     }
-  }
-  if (!plant.soilType) {
-    errors.push(`${label}: "soilType" is required`);
-  }
-  if (!Array.isArray(plant.notes) || plant.notes.length < 2) {
-    errors.push(`${label}: "notes" must be an array of at least 2 care tips`);
-  }
-
-  if (plant.group === 'indoor' || plant.group === 'outdoor-potted') {
-    if (!Array.isArray(plant.waterFreqDays) || plant.waterFreqDays.length !== 2) {
-      errors.push(`${label}: "waterFreqDays" is required for ${plant.group}`);
+    if (!hasIdeal) {
+      errors.push(`${label}: at least one environment variant must have suitability "ideal"`);
     }
-    if (!VALID_SELF_WATERING.has(plant.selfWatering)) {
-      errors.push(`${label}: "selfWatering" must be ideal, caution, or never for ${plant.group}`);
-    }
-    if ((plant.selfWatering === 'ideal' || plant.selfWatering === 'caution') && (!Array.isArray(plant.selfWaterFreqDays) || plant.selfWaterFreqDays.length !== 2)) {
-      errors.push(`${label}: "selfWaterFreqDays" is required when selfWatering is "${plant.selfWatering}"`);
-    }
-    if (!plant.selfWateringNote) {
-      errors.push(`${label}: "selfWateringNote" is required for ${plant.group}`);
-    }
-    if (!plant.pebbleRule) {
-      errors.push(`${label}: "pebbleRule" is required for ${plant.group}`);
+    if (VALID_GROUPS.has(plant.group) && plant.variants[plant.group]?.suitability === 'not-recommended') {
+      errors.push(`${label}: default group "${plant.group}" cannot have suitability "not-recommended"`);
     }
   }
 
@@ -244,10 +306,19 @@ function main() {
   }
 
   // 3. Build PutRequests & write in batches of 25
+  // Mirror the default group variant's care fields onto top-level attributes for backwards compatibility.
   const now = new Date().toISOString();
   const putRequests = plants.map(({ id, ...rest }) => {
+    const defaultVariant = rest.variants?.[rest.group] || {};
+    const mirrored = {};
+    for (const field of VARIANT_MIRROR_FIELDS) {
+      if (defaultVariant[field] !== undefined) {
+        mirrored[field] = defaultVariant[field];
+      }
+    }
     const item = {
       ...rest,
+      ...mirrored,
       plantId: id,
       status: 'published',
       normalizedName: normalizePlantName(rest.name),

@@ -24,31 +24,44 @@ Use this skill whenever adding new plants to the Plants Tracker master catalog (
      ```powershell
      aws dynamodb scan --table-name plants-staging --region us-east-1 --profile admin
      ```
-   - Otherwise, start from the plant name(s) and group(s) specified by the user.
-2. **Draft Complete `PlantDef` Entries:**
+   - Otherwise, start from the plant name(s) specified by the user.
+2. **Evaluate All 3 Environments & Suitability:**
+   - **MANDATORY:** Every plant species is stored as **one** catalog item with complete care data for **all 3 growing environments** inside `variants`:
+     1. `'indoor'` *(Indoor)*
+     2. `'outdoor-potted'` *(Outdoor Potted / Patio Container)*
+     3. `'outdoor-garden'` *(Garden Bed / Raised Bed)*
+   - **Environment Suitability Check:** Explicitly evaluate whether each environment is actually good for the plant (tailored to **USDA Hardiness Zone 8b/9a — Austin, TX** for outdoor variants, and standard home conditions for indoor):
+     - `'ideal'` — The plant naturally thrives here with standard care.
+     - `'possible'` — Can be grown here with extra care/equipment (include a `warning` noting the caveat, e.g., grow lights, hand pollination, winter frost cloth, or large container).
+     - `'not-recommended'` — Botanically unsuitable for this environment. **MUST** include a clear `warning` (at least 15 chars) explaining *why* so the UI calls it out prominently if a user selects it.
+   - **Canonical Examples:**
+     - **Luffa (`Luffa aegyptiaca`):** `outdoor-garden: 'ideal'`, `outdoor-potted: 'possible'` (needs 15–20 gal container + heavy trellis), `indoor: 'not-recommended'` (*"Vigorous vining cucurbit needing full outdoor sun, heavy trellising, and pollination—not viable indoors"*).
+     - **Delicate Indoor Tropicals (e.g., Fittonia, Calathea, Ficus):** `indoor: 'ideal'`, `outdoor-potted: 'possible'` (shaded patio in warm months only; bring in below 55°F), `outdoor-garden: 'not-recommended'` (*"Scorches in Texas outdoor sun and dies in winter freezes—keep potted or indoors"*).
+     - **Tomato (`Solanum lycopersicum`):** `outdoor-garden: 'ideal'`, `outdoor-potted: 'ideal'`, `indoor: 'possible'` (*"Requires dwarf/determinate variety, strong full-spectrum grow lights, and hand pollination indoors"*).
+3. **Draft Complete `PlantDef` Entries:**
    - Construct the complete botanical profile matching every schema rule in **Section 2** below.
-   - Present the proposed `PlantDef` entry (or entries) to the user for review and wait for explicit approval before writing to DynamoDB.
-3. **Validate & Publish Directly to DynamoDB (`plants-catalog`):**
+   - Present the proposed `PlantDef` entry (highlighting each environment's `suitability` and any `not-recommended` warnings) to the user for review and wait for explicit approval before writing to DynamoDB.
+4. **Validate & Publish Directly to DynamoDB (`plants-catalog`):**
    - Do **not** add new plants to static TypeScript files (`plants.ts` or `catalog-seed.ts`); `plants-catalog` in DynamoDB is the single source of truth at runtime.
    - Write the approved `PlantDef` array (or single object) to a temporary JSON file (e.g., `<scratchDir>/new-plants.json`) and run the bundled zero-dependency curator script [`scripts/upsert-catalog.cjs`](scripts/upsert-catalog.cjs):
      ```powershell
-     # 1. Dry-run (validates schema, canonical fertilizers, and checks live DynamoDB for ID or group+name collisions)
+     # 1. Dry-run (validates all 3 variants, suitability warnings, canonical fertilizers, and checks live DynamoDB for collisions)
      node .agents/skills/plant-catalog-curator/scripts/upsert-catalog.cjs "<scratchDir>/new-plants.json" --dry-run
 
      # 2. Live upsert into DynamoDB plants-catalog (add --promote-staging to also mark plants-staging rows promoted & upgrade Coming Soon cards)
      node .agents/skills/plant-catalog-curator/scripts/upsert-catalog.cjs "<scratchDir>/new-plants.json" --promote-staging --profile admin
      ```
-     *(Pass `--allow-overwrite` if intentionally updating an existing plant in `plants-catalog`.)*
-4. **Pair with Botanical Image Generation:**
+     *(Pass `--allow-overwrite` if intentionally updating an existing plant in `plants-catalog`. Note: `upsert-catalog.cjs` automatically mirrors the default `group` variant's care fields onto top-level attributes for backwards compatibility.)*
+5. **Pair with Botanical Image Generation:**
    - Activate the `plant-image-generator` skill ([`../plant-image-generator/SKILL.md`](../plant-image-generator/SKILL.md)) to generate and upload `/plants/<id>.jpg` if the photograph does not exist yet.
 
 ---
 
 ## 2. Master Plant Schema & Field Rules (`PlantDef`)
 
-Every plant in `plants-catalog` (matching [`PlantDef` in `apps/plants/src/data/plants.ts`](../../../apps/plants/src/data/plants.ts)) must conform to the following structure and domain constraints (tailored for **USDA Hardiness Zone 8b/9a — Austin, TX** for outdoor plants):
+Every plant in `plants-catalog` (matching [`PlantDef` in `apps/plants/src/data/plants.ts`](../../../apps/plants/src/data/plants.ts)) must conform to the following structure and domain constraints (tailored for **USDA Hardiness Zone 8b/9a — Austin, TX** for outdoor variants):
 
-### A. Identity & Naming Standards
+### A. Shared Species Identity & Lifecycle (Top-Level)
 | Field | Type | Required | Rules & Examples |
 | :--- | :--- | :--- | :--- |
 | `id` / `plantId` | `string` | **Yes** | Lowercase kebab-case slug (`'monstera-deliciosa'`, `'ficus-burgundy'`). Stored as `plantId` PK in `plants-catalog`. |
@@ -56,130 +69,118 @@ Every plant in `plants-catalog` (matching [`PlantDef` in `apps/plants/src/data/p
 | `scientificName` | `string` | **Yes** | Accurate Latin binomial with cultivar in single quotes if applicable (`'Monstera deliciosa'`, `"Ficus elastica 'Burgundy'"`, `"Pilea spruceana 'Silver Tree'"`). |
 | `emoji` | `string` | **Yes** | Single representative botanical emoji (`'🌿'`, `'🪴'`, `'🌺'`, `'🍅'`, `'🍋'`). |
 | `imageUrl` | `string` | **Yes** | Always `'/plants/<id>.jpg'` (matching `plantId`). |
-| `group` | `PlantGroup` | **Yes** | Exactly one of: `'indoor'`, `'outdoor-potted'`, or `'outdoor-garden'`. |
-
-### B. Light & Seasonal Lifecycle Metadata
-| Field | Type | Required | Rules & Examples |
-| :--- | :--- | :--- | :--- |
-| `lightRequirements` | `string` | **Yes** | Include both descriptive light level and Lux range:<br>• Low to Medium Indirect: `'Low to Medium Indirect (250–2,500 Lux)'`<br>• Medium to Bright Indirect: `'Medium to Bright Indirect (1,000–10,000 Lux)'`<br>• Bright Indirect: `'Bright Indirect (2,500–10,000 Lux)'`<br>• Partial Shade to Full Sun: `'Full Sun to Partial Shade (15,000–50,000+ Lux)'`<br>• Full Sun: `'Full Sun (30,000–100,000+ Lux)'` |
+| `group` | `PlantGroup` | **Yes** | Default/primary recommended group (`'indoor'`, `'outdoor-potted'`, or `'outdoor-garden'`). Must NOT have `suitability: 'not-recommended'`. |
 | `bestTimeToPlantSeed` | `string` | When applicable | Austin/Zone 8b–9a sowing window (`'Feb-Apr, Aug-Sep'`, `'Mar-May'`, `'Spring'`). |
 | `bestTimeToTransplant` | `string` | Recommended | Best repotting/transplanting window (`'Mar-May'` for indoor houseplants; `'Mar-Apr, Sep-Oct'` for outdoor crops). |
 | `seedToFruitTime` | `string` | Crops/Fruits | Days or years to harvest (`'60-80 days'`, `'90-110 days'`). |
 | `bloomingSeason` | `string` | Flowering/Crops | e.g., `'Spring-Summer'`, `'Year-round (warm months)'`, `'Rare (indoors)'`. |
 | `fruitingSeason` | `string` | Crops/Fruits | e.g., `'Summer-Fall'`, `'Late Fall-Winter'`. |
 
-### C. Watering & Self-Watering Pot Rules
-| Field | Type | Group Applicability | Rules & Examples |
+### B. Required Environment Variants (`variants.indoor`, `variants['outdoor-potted']`, `variants['outdoor-garden']`)
+Every single plant must define all 3 keys under `variants`, and **at least one** variant must have `suitability: 'ideal'`.
+
+| Field | Type | Applicability | Rules & Examples |
 | :--- | :--- | :--- | :--- |
-| `waterFreqDays` | `[number, number]` | **Required** for `indoor` & `outdoor-potted`. **Omit** for `outdoor-garden`. | `[min, max]` days between standard top waterings (e.g., `[5, 8]`, `[7, 14]` for indoor; `[2, 4]`, `[3, 5]` for outdoor-potted). |
+| `suitability` | `'ideal' \| 'possible' \| 'not-recommended'` | **All 3 variants** | Botanical viability in that environment (Zone 8b/9a for outdoor). |
+| `warning` | `string` | **REQUIRED** when `'not-recommended'`; recommended for `'possible'` caveats | Short alert shown in Add Plant modal and on card front (do not prefix with `⚠️`). Explain *why* the environment is unsuitable or what extra care is required. |
+| `lightRequirements` | `string` | **All 3 variants** | Include descriptive light level + Lux range tailored to that environment (e.g., `'Bright Indirect (2,500–10,000 Lux)'` indoors vs `'Full Sun (30,000–100,000+ Lux)'` outdoors). |
+| `waterFreqDays` | `[number, number]` | **All 3 variants** | `[min, max]` days between standard top waterings (e.g., `[7, 10]` indoor, `[2, 4]` outdoor-potted, `[3, 5]` outdoor-garden for optional garden water tracking). |
 | `selfWatering` | `'ideal' \| 'caution' \| 'never'` | **Required** for `indoor` & `outdoor-potted`. **Omit** for `outdoor-garden`. | • `'ideal'`: Moisture-loving tropicals/herbs (Prayer Plant, Peace Lily, Pothos, Mint).<br>• `'caution'`: Plants needing airy bark/perlite mix and brief dry reservoir intervals (Ficus, Monstera, Begonia).<br>• `'never'`: Succulents, cacti, bulbs, taproots, or rot-prone species (Snake Plant, ZZ, Citrus, Peperomia, Dracaena). |
-| `selfWaterFreqDays` | `[number, number]` | **Required** if `selfWatering` is `'ideal'` or `'caution'`. **Omit** if `'never'`. | `[min, max]` days between reservoir refills (typically `~2x` the standard watering interval, e.g., `[12, 18]`, `[14, 21]`). |
-| `selfWateringNote` | `string` | **Required** for `indoor` & `outdoor-potted`. **Omit** for `outdoor-garden`. | 1–2 sentences explaining why the plant is `ideal`, `caution`, or `never` for self-watering and any reservoir/substrate precautions. |
-
-### D. Fertilizer Schedule & Inventory Constraints
-All fertilizer recommendations **must** use the exact canonical names from the app's fertilizer inventory so the dashboard fertilizer filter works properly:
-
-- **Canonical Fertilizer Names:**
-  1. `'Schultz (10-15-10)'` *(liquid all-purpose indoor/patio drops)*
-  2. `'Espoma Indoor! Liquid Plant Food'` *(gentle organic indoor liquid)*
-  3. `'AgroThrive General'` *(organic liquid general purpose)*
-  4. `'Espoma Garden-tone'` *(granular organic vegetable & herb food)*
-  5. `'Bone meal'` *(phosphorus/calcium for bulbs, root crops, fruiting/blooming)*
-  6. `'Blood meal'` *(high-nitrogen for leafy greens, curry leaf, heavy vegetative feeders)*
-  7. `'Epsom salt'` *(magnesium sulfate supplement for tomatoes, peppers, roses, hibiscus)*
-
-| Field | Type | Required | Rules & Examples |
-| :--- | :--- | :--- | :--- |
-| `fertFreqDays` | `[number, number]` | **Yes** | Primary fertilizer interval in days (e.g., `[14, 28]` or `[28, 30]`). |
-| `fertRecommendation` | `string` | **Yes** | Must be one of the 7 canonical fertilizer names above. |
+| `selfWaterFreqDays` | `[number, number]` | **Required** for `indoor` & `outdoor-potted` if `selfWatering` is `'ideal'` or `'caution'`. **Omit** if `'never'` or `outdoor-garden`. | `[min, max]` days between reservoir refills (typically `~2x` the standard watering interval for that environment). |
+| `selfWateringNote` | `string` | **Required** for `indoor` & `outdoor-potted`. **Omit** for `outdoor-garden`. | 1–2 sentences explaining self-watering guidance for that environment. |
+| `fertFreqDays` | `[number, number]` | **All 3 variants** | Primary fertilizer interval in days (e.g., `[14, 28]` or `[28, 30]`). |
+| `fertRecommendation` | `string` | **All 3 variants** | Must be one of the 7 canonical fertilizer names below. |
 | `fertFreqDays2` | `[number, number]` | Optional | Secondary supplement interval (e.g., `[28, 30]` for `'Epsom salt'` or `'Bone meal'`). |
 | `fertRecommendation2` | `string` | Optional | Secondary canonical fertilizer name (paired with `fertFreqDays2`). |
-| `altFertilizers` | `string[]` | Recommended | Array of 1–2 alternative canonical fertilizers (e.g., `['Espoma Indoor! Liquid Plant Food']`). |
+| `altFertilizers` | `string[]` | Recommended | Array of 1–2 alternative canonical fertilizers. |
+| `soilType` | `string` | **All 3 variants** | Specific soil recipe tailored to that environment (airy potting blend for containers vs compost-amended raised bed mix for `outdoor-garden`). |
+| `pebbleRule` | `string` | **Required** for `indoor` & `outdoor-potted`. Optional for `outdoor-garden`. | Guidance on surface pebbles/top dressing. |
+| `notes` | `string[]` | **All 3 variants** (2–4 items) | Concise, high-signal care bullets tailored to that environment, including Austin heat/cold threshold and pet toxicity (`'Pet safe 🐾'` or `'Toxic to cats & dogs 🐾'`). |
 
-### E. Substrate, Top-Dressing & Care Notes
-| Field | Type | Required | Rules & Examples |
-| :--- | :--- | :--- | :--- |
-| `soilType` | `string` | **Yes** | Specific soil recipe with ratios/amendments (e.g., `'Airy aroid blend: 50% potting soil, 30% perlite, 20% orchid bark'`). |
-| `pebbleRule` | `string` | **Required** for `indoor` & `outdoor-potted`. | Guidance on surface pebbles/mulch (e.g., `'Bare soil is best; decorative stones trap moisture and risk stem rot.'`). |
-| `warning` | `string` | Optional | Short alert banner shown on card front for delicate/special cases (do not prefix with `⚠️`, as `PlantCard` adds the icon). |
-| `notes` | `string[]` | **Yes** (3–4 items) | Concise, high-signal care bullets covering:<br>1. Key watering/light/humidity tip.<br>2. Seasonal dormancy or Austin heat/cold threshold.<br>3. Pet toxicity (`'Pet safe 🐾 (non-toxic to cats & dogs)'` or `'Toxic to cats & dogs (calcium oxalate crystals) 🐾'`). |
+### C. Canonical Fertilizer Names
+All fertilizer recommendations across all 3 variants **must** use the exact canonical names from the app's fertilizer inventory:
+
+1. `'Schultz (10-15-10)'` *(liquid all-purpose indoor/patio drops)*
+2. `'Espoma Indoor! Liquid Plant Food'` *(gentle organic indoor liquid)*
+3. `'AgroThrive General'` *(organic liquid general purpose)*
+4. `'Espoma Garden-tone'` *(granular organic vegetable & herb food)*
+5. `'Bone meal'` *(phosphorus/calcium for bulbs, root crops, fruiting/blooming)*
+6. `'Blood meal'` *(high-nitrogen for leafy greens, curry leaf, heavy vegetative feeders)*
+7. `'Epsom salt'` *(magnesium sulfate supplement for tomatoes, peppers, roses, hibiscus)*
 
 ---
 
-## 3. Complete Reference Examples by Group
+## 3. Complete 3-Variant Reference Example
 
-```ts
-// 1. INDOOR HOUSEPLANT EXAMPLE
+```json
 {
-  id: 'golden-pothos',
-  name: 'Golden Pothos',
-  scientificName: 'Epipremnum aureum',
-  lightRequirements: 'Low to Bright Indirect (500–10,000 Lux)',
-  bestTimeToTransplant: 'Mar-May',
-  emoji: '🪴',
-  imageUrl: '/plants/golden-pothos.jpg',
-  group: 'indoor',
-  waterFreqDays: [7, 10],
-  fertFreqDays: [14, 28],
-  fertRecommendation: 'Schultz (10-15-10)',
-  altFertilizers: ['Espoma Indoor! Liquid Plant Food'],
-  notes: [
-    'Hardy trailing vine with heart-shaped leaves marbled in rich golden-yellow and jade green',
-    'Tolerates lower light, but brighter indirect light enhances golden variegation',
-    'Toxic to cats and dogs (calcium oxalate crystals) 🐾',
-  ],
-  selfWatering: 'ideal',
-  selfWaterFreqDays: [14, 21],
-  selfWateringNote: 'Extremely adaptable to self-watering. Ensure mix has generous perlite and bark so roots stay aerated.',
-  soilType: 'Airy, well-draining aroid blend: 50% potting soil, 30% perlite, 20% orchid bark',
-  pebbleRule: 'Bare soil is best. Decorative surface stones trap moisture and promote stem rot.',
-}
-
-// 2. OUTDOOR POTTED EXAMPLE
-{
-  id: 'mint',
-  name: 'Mint',
-  scientificName: 'Mentha spicata',
-  lightRequirements: 'Full Sun to Partial Shade (15,000–50,000+ Lux)',
-  bestTimeToTransplant: 'Mar-Apr, Sep-Oct',
-  emoji: '🌿',
-  imageUrl: '/plants/mint.jpg',
-  group: 'outdoor-potted',
-  waterFreqDays: [2, 4],
-  fertFreqDays: [28, 30],
-  fertRecommendation: 'AgroThrive General',
-  notes: [
-    'Keep in container to prevent invasive runner spread',
-    'Harvest pinched tips frequently to prevent bolting',
-    'Give afternoon shade during peak Austin August heat',
-  ],
-  selfWatering: 'ideal',
-  selfWaterFreqDays: [10, 14],
-  selfWateringNote: 'Loves steady moisture! Self-watering prevents severe mid-day wilt during hot Texas summers.',
-  soilType: 'Standard moisture-retaining potting mix rich in organic compost',
-  pebbleRule: 'Bare soil or light compost mulch; mint spreads via runners so pebbles hinder growth.',
-}
-
-// 3. OUTDOOR GARDEN BED EXAMPLE (No waterFreqDays / selfWatering / pebbleRule)
-{
-  id: 'carrots',
-  name: 'Carrots',
-  scientificName: 'Daucus carota',
-  lightRequirements: 'Full Sun (30,000–100,000+ Lux)',
-  bestTimeToPlantSeed: 'Jan-Feb, Aug-Oct',
-  seedToFruitTime: '70-80 days',
-  fruitingSeason: 'Spring, Late Fall-Winter',
-  emoji: '🥕',
-  imageUrl: '/plants/carrots.jpg',
-  group: 'outdoor-garden',
-  fertFreqDays: [21, 28],
-  fertRecommendation: 'Bone meal',
-  altFertilizers: ['Espoma Garden-tone'],
-  notes: [
-    'Cool-season root crop — sow in late August–October for sweet Austin fall/winter harvest',
-    'Avoid high-nitrogen fertilizers (causes forked, hairy roots and excessive leafy tops)',
-    'Thin seedlings to 2–3 inches apart once true leaves emerge',
-  ],
-  soilType: 'Deep, stone-free loose sandy loam or raised bed mix (pH 6.0–6.8)',
+  "id": "tomato",
+  "name": "Tomato",
+  "scientificName": "Solanum lycopersicum",
+  "emoji": "🍅",
+  "imageUrl": "/plants/tomato.jpg",
+  "group": "outdoor-garden",
+  "bestTimeToPlantSeed": "Jan-Feb, Jun-Jul",
+  "bestTimeToTransplant": "Mar-Apr, Aug-Sep",
+  "seedToFruitTime": "60-85 days",
+  "bloomingSeason": "Spring, Early Fall",
+  "fruitingSeason": "Late Spring-Early Summer, Fall",
+  "variants": {
+    "outdoor-garden": {
+      "suitability": "ideal",
+      "lightRequirements": "Full Sun (30,000–100,000+ Lux)",
+      "waterFreqDays": [2, 3],
+      "fertFreqDays": [14, 21],
+      "fertRecommendation": "Espoma Garden-tone",
+      "fertFreqDays2": [28, 30],
+      "fertRecommendation2": "Epsom salt",
+      "altFertilizers": ["Bone meal", "AgroThrive General"],
+      "soilType": "Deep, compost-rich raised bed loam (pH 6.2–6.8) with generous organic matter",
+      "notes": [
+        "Water deeply at the soil line to prevent fungal leaf blight and blossom-end rot",
+        "Fruit set pauses above 92°F in Austin summers—provide afternoon shade cloth",
+        "Leaves and stems are toxic to cats and dogs 🐾 (ripe fruit is safe)"
+      ]
+    },
+    "outdoor-potted": {
+      "suitability": "ideal",
+      "lightRequirements": "Full Sun (30,000–100,000+ Lux)",
+      "waterFreqDays": [1, 2],
+      "fertFreqDays": [14, 14],
+      "fertRecommendation": "AgroThrive General",
+      "fertFreqDays2": [28, 30],
+      "fertRecommendation2": "Epsom salt",
+      "altFertilizers": ["Espoma Garden-tone", "Bone meal"],
+      "selfWatering": "ideal",
+      "selfWaterFreqDays": [4, 7],
+      "selfWateringNote": "Consistent reservoir moisture in a large 10–15 gal self-watering container prevents blossom-end rot and summer wilt.",
+      "soilType": "Rich container potting mix (70% potting soil, 20% compost, 10% perlite)",
+      "pebbleRule": "Use 2 inches of straw or bark mulch instead of rocks to keep container roots cool.",
+      "notes": [
+        "Use a minimum 10–15 gallon container with a sturdy cage or stake",
+        "Check soil daily in Austin heat; potted tomatoes dry out fast",
+        "Leaves and stems are toxic to cats and dogs 🐾"
+      ]
+    },
+    "indoor": {
+      "suitability": "possible",
+      "warning": "Needs a compact/dwarf variety, strong full-spectrum grow lights (14–16 hrs/day), and gentle hand pollination",
+      "lightRequirements": "Strong Full-Spectrum Grow Light / South Window (15,000–30,000+ Lux)",
+      "waterFreqDays": [3, 5],
+      "fertFreqDays": [14, 21],
+      "fertRecommendation": "Schultz (10-15-10)",
+      "altFertilizers": ["Espoma Indoor! Liquid Plant Food", "AgroThrive General"],
+      "selfWatering": "ideal",
+      "selfWaterFreqDays": [7, 10],
+      "selfWateringNote": "Self-watering planters work very well indoors for dwarf/micro tomato cultivars.",
+      "soilType": "Lightweight sterile indoor potting mix with 25% perlite for root aeration",
+      "pebbleRule": "Bare soil is best indoors to monitor moisture and deter fungus gnats.",
+      "notes": [
+        "Choose micro-dwarf or patio bush varieties (e.g. Tiny Tim, Red Robin) for indoor growing",
+        "Gently tap or vibrate open flowers every few days to pollinate without wind or bees",
+        "Leaves and stems are toxic to cats and dogs 🐾"
+      ]
+    }
+  }
 }
 ```

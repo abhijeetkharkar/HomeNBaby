@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useAuth } from '../context/AuthContext';
-import type { PlantDef } from '../data/plants';
+import { resolvePlantVariant, type PlantDef, type PlantGroup } from '../data/plants';
 
 export interface CareLog {
   plantId: string;
@@ -19,7 +19,7 @@ export interface HomePlantDef extends PlantDef {
   displayName?: string;
   potType?: 'self-watering' | 'standard';
   trackWatering?: boolean;
-  groupOverride?: 'indoor' | 'outdoor-potted';
+  groupOverride?: PlantGroup;
   deleted?: boolean;
 }
 
@@ -157,7 +157,7 @@ export interface PlantSettings {
   deletedPlantIds: string[];
   permanentlyDeletedIds: string[];
   trackWateringOverrides: Record<string, boolean>;
-  groupOverrides?: Record<string, 'indoor' | 'outdoor-potted'>;
+  groupOverrides?: Record<string, PlantGroup>;
 }
 
 export function usePlantSettings(activeHomeId: string | null) {
@@ -204,7 +204,7 @@ export function usePlantSettings(activeHomeId: string | null) {
     const potTypeOverrides: Record<string, 'self-watering' | 'standard'> = {};
     const deletedPlantIds: string[] = [];
     const trackWateringOverrides: Record<string, boolean> = {};
-    const groupOverrides: Record<string, 'indoor' | 'outdoor-potted'> = {};
+    const groupOverrides: Record<string, PlantGroup> = {};
 
     for (const p of homePlants) {
       if (p.potType) potTypeOverrides[p.id] = p.potType;
@@ -229,12 +229,16 @@ export function usePlantSettings(activeHomeId: string | null) {
     ) => {
       if (!activeHomeId) return;
       setHomePlants(prev =>
-        prev.map(p => (p.id === plantId ? { ...p, ...patch } : p)),
+        prev.map(p => {
+          if (p.id !== plantId) return p;
+          const updated = { ...p, ...patch };
+          return patch.groupOverride ? resolvePlantVariant(updated, patch.groupOverride) : updated;
+        }),
       );
       try {
         const token = await getIdToken();
         if (!token) return;
-        await fetch(`${PLANTS_API_BASE}/plants/my-plants/${encodeURIComponent(plantId)}`, {
+        const res = await fetch(`${PLANTS_API_BASE}/plants/my-plants/${encodeURIComponent(plantId)}`, {
           method: 'PATCH',
           headers: {
             'Content-Type': 'application/json',
@@ -243,6 +247,12 @@ export function usePlantSettings(activeHomeId: string | null) {
           },
           body: JSON.stringify(patch),
         });
+        if (res.ok) {
+          const data: { plant?: HomePlantDef } = await res.json();
+          if (data.plant) {
+            setHomePlants(prev => prev.map(p => (p.id === plantId ? data.plant! : p)));
+          }
+        }
       } catch (e) {
         console.error('Failed to update plant in home', e);
       }
@@ -300,7 +310,7 @@ export function usePlantSettings(activeHomeId: string | null) {
   );
 
   const setPlantGroup = useCallback(
-    (plantId: string, group: 'indoor' | 'outdoor-potted') => {
+    (plantId: string, group: PlantGroup) => {
       patchHomePlant(plantId, { groupOverride: group });
     },
     [patchHomePlant],
@@ -320,7 +330,7 @@ export function usePlantSettings(activeHomeId: string | null) {
         nickname?: string;
         potType?: 'self-watering' | 'standard';
         trackWatering?: boolean;
-        groupOverride?: 'indoor' | 'outdoor-potted';
+        groupOverride?: PlantGroup;
       }>,
     ) => {
       if (!activeHomeId || items.length === 0) return [];

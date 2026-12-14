@@ -5,7 +5,21 @@ const { createCatalogRouter } = require('../routes/plants-catalog');
 const { normalizePlantName } = require('../lib/plant-names');
 
 const ITEMS = [
-    { plantId: 'pothos', name: 'Golden Pothos', group: 'indoor', status: 'published', normalizedName: 'golden pothos', normalizedScientificName: 'epipremnum aureum', aliases: ['Devil\'s Ivy'], updatedAt: 'x' },
+    {
+        plantId: 'pothos',
+        name: 'Golden Pothos',
+        group: 'indoor',
+        status: 'published',
+        normalizedName: 'golden pothos',
+        normalizedScientificName: 'epipremnum aureum',
+        aliases: ['Devil\'s Ivy'],
+        updatedAt: 'x',
+        variants: {
+            indoor: { suitability: 'ideal' },
+            'outdoor-potted': { suitability: 'possible' },
+            'outdoor-garden': { suitability: 'not-recommended', warning: 'Freezes in winter' },
+        },
+    },
     { plantId: 'okra', name: 'Okra', group: 'outdoor-garden', status: 'published', normalizedName: 'okra', normalizedScientificName: 'abelmoschus esculentus', updatedAt: 'x' },
     { plantId: 'draft', name: 'Draft Plant', group: 'indoor', status: 'draft', normalizedName: 'draft plant', updatedAt: 'x' },
 ];
@@ -66,10 +80,12 @@ test('filters by case-insensitive query on name, scientific name and aliases', a
     });
 });
 
-test('filters by group', async () => {
+test('filters by group respecting variant suitability', async () => {
     await withServer(async base => {
-        const body = await (await fetch(`${base}/plants/catalog?group=outdoor-garden`)).json();
-        assert.deepStrictEqual(body.map(p => p.plantId), ['okra']);
+        const gardenBody = await (await fetch(`${base}/plants/catalog?group=outdoor-garden`)).json();
+        assert.deepStrictEqual(gardenBody.map(p => p.plantId), ['okra']);
+        const pottedBody = await (await fetch(`${base}/plants/catalog?group=outdoor-potted`)).json();
+        assert.deepStrictEqual(pottedBody.map(p => p.plantId), ['pothos']);
     });
 });
 

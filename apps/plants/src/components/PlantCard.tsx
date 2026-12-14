@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { PlantDef } from '../data/plants';
+import { resolvePlantVariant, type PlantDef, type PlantGroup } from '../data/plants';
 import type { CareLog } from '../hooks/useCareApi';
 import { computeUrgency } from '../hooks/useCareApi';
 
@@ -13,8 +13,8 @@ interface Props {
   onTogglePotType?: (plantId: string, type: 'self-watering' | 'standard') => void;
   isWaterTrackingActive?: boolean;
   onToggleWaterTracking?: (plantId: string, track: boolean) => void;
-  effectiveGroup?: 'indoor' | 'outdoor-potted' | 'outdoor-garden';
-  onToggleGroup?: (plantId: string, group: 'indoor' | 'outdoor-potted') => void;
+  effectiveGroup?: PlantGroup;
+  onToggleGroup?: (plantId: string, group: PlantGroup) => void;
   onUpdateNickname?: (plantId: string, nickname: string) => void;
   onDelete?: (plant: PlantDef) => void;
   onRestore?: (plant: PlantDef) => void;
@@ -67,32 +67,35 @@ export function PlantCard({
   const [nicknameSaved, setNicknameSaved] = useState(false);
 
   const currentGroup = effectiveGroup || plant.group;
+  const activePlant = resolvePlantVariant(plant, currentGroup);
 
   const effectiveWaterTracking =
-    currentGroup === 'indoor'
-      ? true
-      : currentGroup === 'outdoor-garden'
-      ? false
-      : Boolean(isWaterTrackingActive);
+    currentGroup === 'indoor' ? true : Boolean(isWaterTrackingActive);
 
   const canSelfWater =
     currentGroup !== 'outdoor-garden' &&
-    (plant.selfWatering === 'ideal' || plant.selfWatering === 'caution');
+    (activePlant.selfWatering === 'ideal' || activePlant.selfWatering === 'caution');
   const isSelfWateringActive = canSelfWater && Boolean(isSelfWatering);
 
   const effectiveWaterFreq =
-    isSelfWateringActive && plant.selfWaterFreqDays
-      ? plant.selfWaterFreqDays
-      : plant.waterFreqDays;
+    isSelfWateringActive && activePlant.selfWaterFreqDays
+      ? activePlant.selfWaterFreqDays
+      : activePlant.waterFreqDays;
 
   const waterUrgency = effectiveWaterTracking && effectiveWaterFreq
     ? computeUrgency(lastWater?.timestamp || null, effectiveWaterFreq)
     : null;
-  const fertUrgency = computeUrgency(lastFert?.timestamp || null, plant.fertFreqDays);
+  const fertUrgency = computeUrgency(lastFert?.timestamp || null, activePlant.fertFreqDays);
   
-  const fert2Urgency = plant.fertFreqDays2 
-    ? computeUrgency(lastFert2?.timestamp || null, plant.fertFreqDays2) 
+  const fert2Urgency = activePlant.fertFreqDays2 
+    ? computeUrgency(lastFert2?.timestamp || null, activePlant.fertFreqDays2) 
     : null;
+
+  const frontWarningText =
+    activePlant.warning ||
+    (activePlant.suitability === 'not-recommended'
+      ? 'Not recommended for this growing environment'
+      : undefined);
 
   let defaultTab: 'water' | 'fertilize' | 'fertilize-2' = effectiveWaterTracking ? 'water' : 'fertilize';
   if (waterUrgency?.status === 'overdue') defaultTab = 'water';
@@ -123,15 +126,15 @@ export function PlantCard({
             </div>
           )}
           
-          {(plant.comingSoon || plant.warning || (currentGroup !== 'outdoor-garden' && plant.selfWatering === 'never') || isSelfWateringActive) && (
+          {(activePlant.comingSoon || frontWarningText || (currentGroup !== 'outdoor-garden' && activePlant.selfWatering === 'never') || isSelfWateringActive) && (
             <div className="front-badges-container">
-              {plant.comingSoon && (
+              {activePlant.comingSoon && (
                 <div className="front-coming-soon-top">⏳ Curating Botanical Profile</div>
               )}
-              {plant.warning && (
-                <div className="front-warning-top">⚠️ {plant.warning.replace(/^⚠️\s*/, '')}</div>
+              {frontWarningText && (
+                <div className="front-warning-top">⚠️ {frontWarningText.replace(/^⚠️\s*/, '')}</div>
               )}
-              {currentGroup !== 'outdoor-garden' && plant.selfWatering === 'never' && (
+              {currentGroup !== 'outdoor-garden' && activePlant.selfWatering === 'never' && (
                 <div className="front-warning-top front-no-self-water-top">⚠️ No Self-Watering</div>
               )}
               {isSelfWateringActive && (
@@ -162,7 +165,7 @@ export function PlantCard({
                   className="panel-btn-inline"
                   onClick={(e) => { 
                     e.stopPropagation(); 
-                    onLog(plant, defaultTab); 
+                    onLog(activePlant, defaultTab); 
                   }}
                 >
                   Log
@@ -188,8 +191,8 @@ export function PlantCard({
               <div className="panel-row">
                 <div className="panel-row-header">
                   <div className="panel-row-left">
-                    <span className="panel-fert-name" title={plant.fertRecommendation}>🧪 {plant.fertRecommendation}</span>
-                    <span className="panel-row-freq">{plant.fertFreqDays[0]}-{plant.fertFreqDays[1]}d</span>
+                    <span className="panel-fert-name" title={activePlant.fertRecommendation}>🧪 {activePlant.fertRecommendation}</span>
+                    <span className="panel-row-freq">{activePlant.fertFreqDays[0]}-{activePlant.fertFreqDays[1]}d</span>
                   </div>
                   <div className={`panel-row-status ${getStatusColorClass(fertUrgency.status)}`}>
                     {getStatusText(fertUrgency.daysUntil, fertUrgency.status)}
@@ -197,12 +200,12 @@ export function PlantCard({
                 </div>
               </div>
 
-              {plant.fertFreqDays2 && (
+              {activePlant.fertFreqDays2 && (
                 <div className="panel-row">
                   <div className="panel-row-header">
                     <div className="panel-row-left">
-                      <span className="panel-fert-name" title={plant.fertRecommendation2}>🧪 {plant.fertRecommendation2}</span>
-                      <span className="panel-row-freq">{plant.fertFreqDays2[0]}-{plant.fertFreqDays2[1]}d</span>
+                      <span className="panel-fert-name" title={activePlant.fertRecommendation2}>🧪 {activePlant.fertRecommendation2}</span>
+                      <span className="panel-row-freq">{activePlant.fertFreqDays2[0]}-{activePlant.fertFreqDays2[1]}d</span>
                     </div>
                     <div className={`panel-row-status ${getStatusColorClass(fert2Urgency!.status)}`}>
                       {getStatusText(fert2Urgency!.daysUntil, fert2Urgency!.status)}
@@ -305,10 +308,10 @@ export function PlantCard({
                 </div>
               )}
 
-              {plant.lightRequirements && (
+              {activePlant.lightRequirements && (
                 <div className="meta-item full-width">
                   <span className="meta-label">☀️ Light</span>
-                  <span className="meta-val">{plant.lightRequirements}</span>
+                  <span className="meta-val">{activePlant.lightRequirements}</span>
                 </div>
               )}
               
@@ -343,11 +346,11 @@ export function PlantCard({
                 </div>
               )}
 
-              {plant.group !== 'outdoor-garden' && onToggleGroup && (
+              {onToggleGroup && (
                 <div className="meta-item full-width">
-                  <span className="meta-label">📍 Environment & Location</span>
+                  <span className="meta-label">📍 Environment &amp; Location</span>
                   <div className="meta-val-block">
-                    <div className="pot-type-selector" onClick={e => e.stopPropagation()}>
+                    <div className="pot-type-selector env-type-selector" onClick={e => e.stopPropagation()}>
                       <button
                         type="button"
                         className={`pot-selector-btn ${currentGroup === 'indoor' ? 'active' : ''}`}
@@ -360,24 +363,51 @@ export function PlantCard({
                         className={`pot-selector-btn ${currentGroup === 'outdoor-potted' ? 'active' : ''}`}
                         onClick={() => onToggleGroup(plant.id, 'outdoor-potted')}
                       >
-                        🪴 Outdoor Potted
+                        🪴 Potted
+                      </button>
+                      <button
+                        type="button"
+                        className={`pot-selector-btn ${currentGroup === 'outdoor-garden' ? 'active' : ''}`}
+                        onClick={() => onToggleGroup(plant.id, 'outdoor-garden')}
+                      >
+                        🌾 Garden
                       </button>
                     </div>
+                    {plant.variants && activePlant.suitability && (
+                      <>
+                        <span
+                          className={`meta-pill ${
+                            activePlant.suitability === 'ideal'
+                              ? 'meta-pill-ideal'
+                              : activePlant.suitability === 'possible'
+                              ? 'meta-pill-caution'
+                              : 'meta-pill-never'
+                          }`}
+                        >
+                          {activePlant.suitability === 'ideal' && '✅ Ideal Environment'}
+                          {activePlant.suitability === 'possible' && '⚠️ Possible with Extra Care'}
+                          {activePlant.suitability === 'not-recommended' && '⛔ Not Recommended Here'}
+                        </span>
+                        {activePlant.warning && (
+                          <span className="meta-subtext">{activePlant.warning}</span>
+                        )}
+                      </>
+                    )}
                   </div>
                 </div>
               )}
 
-              {currentGroup !== 'outdoor-garden' && plant.selfWatering && (
+              {currentGroup !== 'outdoor-garden' && activePlant.selfWatering && (
                 <div className="meta-item full-width">
-                  <span className="meta-label">🪴 Pot Type & Selection</span>
+                  <span className="meta-label">🪴 Pot Type &amp; Selection</span>
                   <div className="meta-val-block">
-                    <span className={`meta-pill meta-pill-${plant.selfWatering}`}>
-                      {plant.selfWatering === 'never' && '⛔ Standard Pot Only (No Self-Water)'}
-                      {plant.selfWatering === 'caution' && '⚠️ Caution with Self-Watering'}
-                      {plant.selfWatering === 'ideal' && '✅ Great for Self-Watering'}
+                    <span className={`meta-pill meta-pill-${activePlant.selfWatering}`}>
+                      {activePlant.selfWatering === 'never' && '⛔ Standard Pot Only (No Self-Water)'}
+                      {activePlant.selfWatering === 'caution' && '⚠️ Caution with Self-Watering'}
+                      {activePlant.selfWatering === 'ideal' && '✅ Great for Self-Watering'}
                     </span>
-                    {plant.selfWateringNote && (
-                      <span className="meta-subtext">{plant.selfWateringNote}</span>
+                    {activePlant.selfWateringNote && (
+                      <span className="meta-subtext">{activePlant.selfWateringNote}</span>
                     )}
                     {canSelfWater && onTogglePotType && (
                       <div className="pot-type-selector" onClick={e => e.stopPropagation()}>
@@ -397,23 +427,25 @@ export function PlantCard({
                         </button>
                       </div>
                     )}
-                    {isSelfWateringActive && plant.selfWaterFreqDays && (
+                    {isSelfWateringActive && activePlant.selfWaterFreqDays && (
                       <span className="meta-subtext self-water-freq-note">
-                        💧 Reservoir refill interval: every {plant.selfWaterFreqDays[0]}-{plant.selfWaterFreqDays[1]} days.
+                        💧 Reservoir refill interval: every {activePlant.selfWaterFreqDays[0]}-{activePlant.selfWaterFreqDays[1]} days.
                       </span>
                     )}
                   </div>
                 </div>
               )}
 
-              {currentGroup === 'outdoor-potted' && (
+              {(currentGroup === 'outdoor-potted' || currentGroup === 'outdoor-garden') && activePlant.waterFreqDays && (
                 <div className="meta-item full-width">
-                  <span className="meta-label">💧 Outdoor Water Tracking</span>
+                  <span className="meta-label">
+                    {currentGroup === 'outdoor-garden' ? '💧 Garden Water Tracking' : '💧 Outdoor Water Tracking'}
+                  </span>
                   <div className="meta-val-block">
                     <span className="meta-subtext">
                       {effectiveWaterTracking
-                        ? `Tracking schedule: water every ${plant.waterFreqDays ? `${plant.waterFreqDays[0]}-${plant.waterFreqDays[1]}` : ''} days.`
-                        : 'Water tracking is off (weather/rain-fed).'}
+                        ? `Tracking schedule: water every ${activePlant.waterFreqDays[0]}-${activePlant.waterFreqDays[1]} days.`
+                        : 'Water tracking is off (weather/rain/drip-fed).'}
                     </span>
                     {onToggleWaterTracking && (
                       <div className="pot-type-selector" onClick={e => e.stopPropagation()}>
@@ -437,45 +469,45 @@ export function PlantCard({
                 </div>
               )}
 
-              {plant.soilType && (
+              {activePlant.soilType && (
                 <div className="meta-item full-width">
                   <span className="meta-label">🌱 Soil Mix</span>
-                  <span className="meta-val">{plant.soilType}</span>
+                  <span className="meta-val">{activePlant.soilType}</span>
                 </div>
               )}
 
-              {currentGroup !== 'outdoor-garden' && plant.pebbleRule && (
+              {currentGroup !== 'outdoor-garden' && activePlant.pebbleRule && (
                 <div className="meta-item full-width">
                   <span className="meta-label">🪨 Pebbles / Top Dressing</span>
-                  <span className="meta-val">{plant.pebbleRule}</span>
+                  <span className="meta-val">{activePlant.pebbleRule}</span>
                 </div>
               )}
 
               <div className="meta-item full-width">
-                <span className="meta-label">🧪 {plant.fertRecommendation}</span>
-                <span className="meta-val">Every {plant.fertFreqDays[0]}-{plant.fertFreqDays[1]} days</span>
+                <span className="meta-label">🧪 {activePlant.fertRecommendation}</span>
+                <span className="meta-val">Every {activePlant.fertFreqDays[0]}-{activePlant.fertFreqDays[1]} days</span>
               </div>
               
-              {plant.fertFreqDays2 && plant.fertRecommendation2 && (
+              {activePlant.fertFreqDays2 && activePlant.fertRecommendation2 && (
                 <div className="meta-item full-width">
-                  <span className="meta-label">🧪 {plant.fertRecommendation2}</span>
-                  <span className="meta-val">Every {plant.fertFreqDays2[0]}-{plant.fertFreqDays2[1]} days</span>
+                  <span className="meta-label">🧪 {activePlant.fertRecommendation2}</span>
+                  <span className="meta-val">Every {activePlant.fertFreqDays2[0]}-{activePlant.fertFreqDays2[1]} days</span>
                 </div>
               )}
 
-              {plant.altFertilizers && plant.altFertilizers.length > 0 && (
+              {activePlant.altFertilizers && activePlant.altFertilizers.length > 0 && (
                 <div className="meta-item full-width">
                   <span className="meta-label">🧪 Also Good</span>
-                  <span className="meta-val">{plant.altFertilizers.join(', ')}</span>
+                  <span className="meta-val">{activePlant.altFertilizers.join(', ')}</span>
                 </div>
               )}
             </div>
 
             <div className="back-notes-container">
               <span className="meta-label" style={{ marginBottom: '0.4rem', display: 'block' }}>📝 Care Notes</span>
-              {plant.notes.length > 0 ? (
+              {activePlant.notes.length > 0 ? (
                 <ul className="back-notes-clean">
-                  {plant.notes.map((n, i) => <li key={i}>{n}</li>)}
+                  {activePlant.notes.map((n, i) => <li key={i}>{n}</li>)}
                 </ul>
               ) : (
                 <span className="meta-val" style={{ color: 'var(--text-muted)' }}>No special notes.</span>
