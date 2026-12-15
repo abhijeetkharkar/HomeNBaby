@@ -83,19 +83,19 @@ Every single plant must define all 3 keys under `variants`, and **at least one**
 | :--- | :--- | :--- | :--- |
 | `suitability` | `'ideal' \| 'possible' \| 'not-recommended'` | **All 3 variants** | Botanical viability in that environment (Zone 8b/9a for outdoor). |
 | `warning` | `string` | **REQUIRED** when `'not-recommended'`; recommended for `'possible'` caveats | Short alert shown in Add Plant modal and on card front (do not prefix with `⚠️`). Explain *why* the environment is unsuitable or what extra care is required. |
-| `lightRequirements` | `string` | **All 3 variants** | Include descriptive light level + Lux range tailored to that environment (e.g., `'Bright Indirect (2,500–10,000 Lux)'` indoors vs `'Full Sun (30,000–100,000+ Lux)'` outdoors). |
-| `waterFreqDays` | `[number, number]` | **All 3 variants** | `[min, max]` days between standard top waterings (e.g., `[7, 10]` indoor, `[2, 4]` outdoor-potted, `[3, 5]` outdoor-garden for optional garden water tracking). |
-| `selfWatering` | `'ideal' \| 'caution' \| 'never'` | **Required** for `indoor` & `outdoor-potted`. **Omit** for `outdoor-garden`. | • `'ideal'`: Moisture-loving tropicals/herbs (Prayer Plant, Peace Lily, Pothos, Mint).<br>• `'caution'`: Plants needing airy bark/perlite mix and brief dry reservoir intervals (Ficus, Monstera, Begonia).<br>• `'never'`: Succulents, cacti, bulbs, taproots, or rot-prone species (Snake Plant, ZZ, Citrus, Peperomia, Dracaena). |
+| `lightRequirements` | `string` | **All 3 variants (identical)** | Species biological light level + Lux range (must be **identical across all 3 variants**; put environment-specific placement tips like south window/grow light or Austin afternoon shade in `notes` or `warning`). |
+| `waterFreqDays` | `[number, number]` | **All 3 variants** | `[min, max]` days between standard top waterings. Outdoor pots dry fastest (`indoor >= outdoor-potted` and `outdoor-garden >= outdoor-potted`). |
+| `selfWatering` | `'ideal' \| 'caution' \| 'never'` | **Required** for `indoor` & `outdoor-potted` (**must match** between both). **Omit** for `outdoor-garden`. | • `'ideal'`: Moisture-loving tropicals/herbs (Prayer Plant, Peace Lily, Pothos, Mint).<br>• `'caution'`: Plants needing airy bark/perlite mix and brief dry reservoir intervals (Ficus, Monstera, Begonia).<br>• `'never'`: Succulents, cacti, bulbs, taproots, or rot-prone species (Snake Plant, ZZ, Citrus, Peperomia, Dracaena). |
 | `selfWaterFreqDays` | `[number, number]` | **Required** for `indoor` & `outdoor-potted` if `selfWatering` is `'ideal'` or `'caution'`. **Omit** if `'never'` or `outdoor-garden`. | `[min, max]` days between reservoir refills (typically `~2x` the standard watering interval for that environment). |
 | `selfWateringNote` | `string` | **Required** for `indoor` & `outdoor-potted`. **Omit** for `outdoor-garden`. | 1–2 sentences explaining self-watering guidance for that environment. |
 | `fertFreqDays` | `[number, number]` | **All 3 variants** | Primary fertilizer interval in days (e.g., `[14, 28]` or `[28, 30]`). |
 | `fertRecommendation` | `string` | **All 3 variants** | Must be one of the 7 canonical fertilizer names below. |
-| `fertFreqDays2` | `[number, number]` | Optional | Secondary supplement interval (e.g., `[28, 30]` for `'Epsom salt'` or `'Bone meal'`). |
+| `fertFreqDays2` | `[number, number]` | Optional | Secondary supplement interval (e.g., `[28, 30]` for `'Epsom salt'` or `'Bone meal'`). Keep consistent across variants when biologically needed. |
 | `fertRecommendation2` | `string` | Optional | Secondary canonical fertilizer name (paired with `fertFreqDays2`). |
 | `altFertilizers` | `string[]` | Recommended | Array of 1–2 alternative canonical fertilizers. |
-| `soilType` | `string` | **All 3 variants** | Specific soil recipe tailored to that environment (airy potting blend for containers vs compost-amended raised bed mix for `outdoor-garden`). |
-| `pebbleRule` | `string` | **Required** for `indoor` & `outdoor-potted`. Optional for `outdoor-garden`. | Guidance on surface pebbles/top dressing. |
-| `notes` | `string[]` | **All 3 variants** (2–4 items) | Concise, high-signal care bullets tailored to that environment, including Austin heat/cold threshold and pet toxicity (`'Pet safe 🐾'` or `'Toxic to cats & dogs 🐾'`). |
+| `soilType` | `string` | **All 3 variants** | Specific soil recipe preserving specialty chemistry/media (e.g., acidic pH 4.5–5.2 for blueberries, chunky orchid bark for epiphytes, gritty mix for succulents). Keep `indoor` and `outdoor-potted` consistent unless justified. |
+| `pebbleRule` | `string` | **Required** for `indoor` & `outdoor-potted`. Optional for `outdoor-garden`. | Full descriptive guidance sentence on surface pebbles/top dressing (never 1-word stubs like `"avoid"`). |
+| `notes` | `string[]` | **All 3 variants** (2–4 items) | Concise, high-signal care bullets tailored to that environment (including Austin heat/cold threshold and pet toxicity). **Do not** repeat `warning` verbatim in `notes`. |
 
 ### C. Canonical Fertilizer Names
 All fertilizer recommendations across all 3 variants **must** use the exact canonical names from the app's fertilizer inventory:
@@ -165,7 +165,7 @@ All fertilizer recommendations across all 3 variants **must** use the exact cano
     "indoor": {
       "suitability": "possible",
       "warning": "Needs a compact/dwarf variety, strong full-spectrum grow lights (14–16 hrs/day), and gentle hand pollination",
-      "lightRequirements": "Strong Full-Spectrum Grow Light / South Window (15,000–30,000+ Lux)",
+      "lightRequirements": "Full Sun (30,000–100,000+ Lux)",
       "waterFreqDays": [3, 5],
       "fertFreqDays": [14, 21],
       "fertRecommendation": "Schultz (10-15-10)",

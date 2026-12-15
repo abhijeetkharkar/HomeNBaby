@@ -152,8 +152,15 @@ function validateVariant(variant, envKey, parentLabel) {
     if (!variant.selfWateringNote) {
       errors.push(`${label}: "selfWateringNote" is required for ${envKey}`);
     }
-    if (!variant.pebbleRule) {
-      errors.push(`${label}: "pebbleRule" is required for ${envKey}`);
+    if (!variant.pebbleRule || String(variant.pebbleRule).trim().split(/\s+/).length <= 3) {
+      errors.push(`${label}: "pebbleRule" must be a descriptive guidance sentence (not a 1-word stub) for ${envKey}`);
+    }
+  }
+
+  if (variant.warning && Array.isArray(variant.notes)) {
+    const warnTrim = String(variant.warning).trim().toLowerCase();
+    if (warnTrim && variant.notes.some(n => String(n || '').toLowerCase().includes(warnTrim))) {
+      errors.push(`${label}: "notes" should not repeat "warning" verbatim (warning is already displayed on front & back of card)`);
     }
   }
 
@@ -203,6 +210,46 @@ function validatePlantSchema(plant, index) {
     }
     if (VALID_GROUPS.has(plant.group) && plant.variants[plant.group]?.suitability === 'not-recommended') {
       errors.push(`${label}: default group "${plant.group}" cannot have suitability "not-recommended"`);
+    }
+
+    // Cross-variant consistency checks (only run if all 3 variants exist)
+    const vIn = plant.variants.indoor;
+    const vPot = plant.variants['outdoor-potted'];
+    const vBed = plant.variants['outdoor-garden'];
+    if (vIn && vPot && vBed) {
+      // 1. Biological lightRequirements should be identical across all 3 variants
+      if (vIn.lightRequirements !== vPot.lightRequirements || vIn.lightRequirements !== vBed.lightRequirements) {
+        errors.push(
+          `${label}: "lightRequirements" must match across all 3 variants (a species' biological Lux requirement does not change by pot/location; put placement tips in notes/warning)`
+        );
+      }
+
+      // 2. Watering interval sanity: outdoor pots dry fastest (indoor >= potted, garden >= potted)
+      if (
+        Array.isArray(vIn.waterFreqDays) &&
+        Array.isArray(vPot.waterFreqDays) &&
+        (vIn.waterFreqDays[0] < vPot.waterFreqDays[0] || vIn.waterFreqDays[1] < vPot.waterFreqDays[1])
+      ) {
+        errors.push(
+          `${label}: indoor waterFreqDays (${JSON.stringify(vIn.waterFreqDays)}) should not be faster than outdoor-potted (${JSON.stringify(vPot.waterFreqDays)})`
+        );
+      }
+      if (
+        Array.isArray(vBed.waterFreqDays) &&
+        Array.isArray(vPot.waterFreqDays) &&
+        (vBed.waterFreqDays[0] < vPot.waterFreqDays[0] || vBed.waterFreqDays[1] < vPot.waterFreqDays[1])
+      ) {
+        errors.push(
+          `${label}: outdoor-garden waterFreqDays (${JSON.stringify(vBed.waterFreqDays)}) should not be faster than outdoor-potted (${JSON.stringify(vPot.waterFreqDays)})`
+        );
+      }
+
+      // 3. Self-watering compatibility must match between indoor and outdoor-potted
+      if (vIn.selfWatering && vPot.selfWatering && vIn.selfWatering !== vPot.selfWatering) {
+        errors.push(
+          `${label}: "selfWatering" must match between indoor ("${vIn.selfWatering}") and outdoor-potted ("${vPot.selfWatering}")`
+        );
+      }
     }
   }
 
