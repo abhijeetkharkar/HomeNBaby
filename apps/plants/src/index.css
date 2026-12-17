@@ -2629,3 +2629,193 @@ body {
   color: #b91c1c;
   border: 1px solid #fca5a5;
 }
+
+/* ── Home Invitation Lifecycle (Auth Banner, Top Banner, Onboarding & Pending Row) ── */
+.auth-invite-banner {
+  background: #e6f7ec;
+  border: 1px solid rgba(46, 167, 111, 0.35);
+  border-radius: 12px;
+  padding: 0.75rem 0.9rem;
+  margin-bottom: 1rem;
+  color: #1d3527;
+}
+
+.auth-invite-banner-title {
+  font-size: 0.92rem;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.auth-invite-banner-sub {
+  font-size: 0.8rem;
+  color: #466350;
+  margin-top: 0.25rem;
+  line-height: 1.4;
+}
+
+.home-invite-banners-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  margin-bottom: 1.25rem;
+}
+
+.home-invite-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+  padding: 0.85rem 1.15rem;
+  border-radius: var(--radius-md);
+  background: linear-gradient(135deg, #e6f7ec 0%, #f4fdf8 100%);
+  border: 1.5px solid rgba(46, 167, 111, 0.35);
+  box-shadow: var(--shadow-sm);
+  color: var(--text-main);
+}
+
+.home-invite-banner-text {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  font-size: 0.92rem;
+  line-height: 1.4;
+  min-width: 0;
+}
+
+.home-invite-banner-icon {
+  font-size: 1.25rem;
+  flex-shrink: 0;
+}
+
+.home-invite-banner-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-shrink: 0;
+}
+
+.home-invite-btn {
+  padding: 0.45rem 0.9rem;
+  font-size: 0.84rem;
+}
+
+.home-invite-onboarding-card {
+  background: linear-gradient(135deg, #ffffff 0%, #f4fdf8 100%);
+  border: 1.5px solid rgba(46, 167, 111, 0.35);
+  border-radius: var(--radius-lg);
+  padding: 1.5rem;
+  margin-bottom: 1.5rem;
+  box-shadow: var(--shadow-md);
+}
+
+.home-invite-onboarding-card h3 {
+  font-size: 1.25rem;
+  color: var(--text-main);
+  margin-bottom: 0.35rem;
+}
+
+.home-invite-onboarding-sub {
+  font-size: 0.9rem;
+  color: var(--text-muted);
+  margin-bottom: 1rem;
+}
+
+.home-invite-onboarding-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.home-invite-onboarding-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+  padding: 1rem 1.15rem;
+  border-radius: var(--radius-md);
+  background: #ffffff;
+  border: 1px solid rgba(46, 167, 111, 0.22);
+}
+
+.home-invite-onboarding-home {
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: var(--text-main);
+}
+
+.home-invite-onboarding-meta {
+  font-size: 0.84rem;
+  color: var(--text-muted);
+  margin-top: 0.15rem;
+}
+
+.home-invite-create-own-link {
+  margin-top: 1rem;
+  background: none;
+  border: none;
+  color: var(--primary);
+  font-size: 0.86rem;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 0;
+}
+
+.home-invite-create-own-link:hover {
+  text-decoration: underline;
+}
+
+.home-member-pending {
+  opacity: 0.9;
+}
+
+.home-pending-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.home-pending-tag {
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 0.18rem 0.55rem;
+  border-radius: 99px;
+  background: #fef3c7;
+  color: #b45309;
+  border: 1px solid #fcd34d;
+  white-space: nowrap;
+}
+
+.home-cancel-invite-btn {
+  border: 1px solid #e2e8f0;
+  background: #ffffff;
+  color: #64748b;
+  font-size: 0.72rem;
+  font-weight: 600;
+  padding: 0.18rem 0.5rem;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.home-cancel-invite-btn:hover:not(:disabled) {
+  border-color: #fca5a5;
+  color: #dc2626;
+  background: #fef2f2;
+}
+
+@media (max-width: 640px) {
+  .home-invite-banner {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .home-invite-banner-actions {
+    width: 100%;
+  }
+
+  .home-invite-banner-actions button {
+    flex: 1 1 0;
+    justify-content: center;
+  }
+}

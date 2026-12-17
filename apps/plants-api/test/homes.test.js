@@ -157,12 +157,13 @@ test('user can create up to 3 homes; 4th home is rejected; X-Home-Id switches ac
     });
 });
 
-test('invite enforces 4-member home cap and 3-home invitee cap, and sends SES email', async () => {
+test('invite creates pending invites, enforces 4-member cap and 3-home cap, and sends HTML+Text SES email', async () => {
     const ddb = createFakeDdb();
     const sentEmails = [];
     const opts = {
         isUserInCognito: async email => email === 'bob@example.com',
-        sendEmail: async (to, subject, body) => sentEmails.push({ to, subject, body }),
+        sendEmail: async (to, subject, textBody, htmlBody) =>
+            sentEmails.push({ to, subject, textBody, htmlBody }),
     };
 
     await withServer(ddb, opts, async base => {
@@ -172,7 +173,7 @@ test('invite enforces 4-member home cap and 3-home invitee cap, and sends SES em
             body: { name: 'Kharkar Garden' },
         })).json();
 
-        // Invite 3 members (total 4 including owner)
+        // Invite 3 members (total 4 slots including owner)
         for (const member of ['bob@example.com', 'carol@example.com', 'dave@example.com']) {
             const r = await req(base, `/plants/homes/${home.homeId}/invite`, {
                 method: 'POST',
@@ -180,13 +181,31 @@ test('invite enforces 4-member home cap and 3-home invitee cap, and sends SES em
                 body: { inviteEmail: member },
             });
             assert.strictEqual(r.status, 200);
+            const data = await r.json();
+            assert.strictEqual(data.status, 'pending');
         }
 
         assert.strictEqual(sentEmails.length, 3);
-        assert.match(sentEmails[0].subject, /added to Kharkar Garden/); // Bob in Cognito
-        assert.match(sentEmails[1].subject, /Invitation to join Kharkar Garden/); // Carol not in Cognito
+        assert.match(sentEmails[0].subject, /invited to join "Kharkar Garden"/);
+        assert.match(sentEmails[0].textBody, /mode=signin/); // Bob in Cognito
+        assert.match(sentEmails[0].htmlBody, /Review Invitation/);
+        assert.match(sentEmails[1].textBody, /mode=signup/); // Carol not in Cognito
+        assert.match(sentEmails[1].htmlBody, /Create Account/);
 
-        // 5th member rejected
+        // Pending invitee is NOT yet a member and cannot access active-home
+        const bobAccessBefore = await req(base, '/plants/active-home', { user: 'bob@example.com' });
+        assert.strictEqual(bobAccessBefore.status, 403);
+
+        // Duplicate invite rejected
+        const dupInvite = await req(base, `/plants/homes/${home.homeId}/invite`, {
+            method: 'POST',
+            user: 'owner@example.com',
+            body: { inviteEmail: 'bob@example.com' },
+        });
+        assert.strictEqual(dupInvite.status, 400);
+        assert.match((await dupInvite.json()).error, /already has a pending invitation/);
+
+        // 5th member rejected (1 owner + 3 pending = 4 cap)
         const fifth = await req(base, `/plants/homes/${home.homeId}/invite`, {
             method: 'POST',
             user: 'owner@example.com',
@@ -219,6 +238,86 @@ test('invite enforces 4-member home cap and 3-home invitee cap, and sends SES em
     });
 });
 
+test('invite lifecycle: accept, decline, and owner cancel work cleanly', async () => {
+    const ddb = createFakeDdb();
+    await withServer(ddb, {}, async base => {
+        // Owner sets profile name & creates home
+        await req(base, '/plants/profile', {
+            method: 'PUT',
+            user: 'owner@example.com',
+            body: { firstName: 'Abhijeet', lastName: 'Kharkar' },
+        });
+        const { home } = await (await req(base, '/plants/homes', {
+            method: 'POST',
+            user: 'owner@example.com',
+            body: { name: 'Jester Farms' },
+        })).json();
+
+        // Bob already has his own home
+        await req(base, '/plants/homes', {
+            method: 'POST',
+            user: 'bob@example.com',
+            body: { name: 'Bob Patio' },
+        });
+
+        // Invite Bob (existing home), Carol (0 homes), and Dave (will be cancelled)
+        for (const invitee of ['bob@example.com', 'carol@example.com', 'dave@example.com']) {
+            const res = await req(base, `/plants/homes/${home.homeId}/invite`, {
+                method: 'POST',
+                user: 'owner@example.com',
+                body: { inviteEmail: invitee },
+            });
+            assert.strictEqual(res.status, 200);
+        }
+
+        // Bob sees pending invite in GET /plants/profile & GET /plants/invites/pending
+        const bobProfile = await (await req(base, '/plants/profile', { user: 'bob@example.com' })).json();
+        assert.strictEqual(bobProfile.homes.length, 1);
+        assert.strictEqual(bobProfile.pendingInvites.length, 1);
+        assert.strictEqual(bobProfile.pendingInvites[0].homeName, 'Jester Farms');
+        assert.strictEqual(bobProfile.pendingInvites[0].invitedByName, 'Abhijeet Kharkar');
+
+        // Bob accepts -> now has 2 homes, isDefault=false for Jester Farms
+        const bobAccept = await req(base, `/plants/invites/${home.homeId}/accept`, {
+            method: 'POST',
+            user: 'bob@example.com',
+        });
+        assert.strictEqual(bobAccept.status, 200);
+        const acceptedData = await bobAccept.json();
+        assert.strictEqual(acceptedData.accepted, true);
+        assert.strictEqual(acceptedData.home.isDefault, false);
+
+        const bobAfter = await (await req(base, '/plants/profile', { user: 'bob@example.com' })).json();
+        assert.strictEqual(bobAfter.homes.length, 2);
+        assert.strictEqual(bobAfter.pendingInvites.length, 0);
+
+        // Carol declines -> 0 homes, 0 pending invites
+        const carolDecline = await req(base, `/plants/invites/${home.homeId}/decline`, {
+            method: 'POST',
+            user: 'carol@example.com',
+        });
+        assert.strictEqual(carolDecline.status, 200);
+        const carolAfter = await (await req(base, '/plants/profile', { user: 'carol@example.com' })).json();
+        assert.strictEqual(carolAfter.homes.length, 0);
+        assert.strictEqual(carolAfter.pendingInvites.length, 0);
+
+        // Owner cancels Dave's pending invite
+        const cancelRes = await req(base, `/plants/homes/${home.homeId}/invite/cancel`, {
+            method: 'POST',
+            user: 'owner@example.com',
+            body: { inviteEmail: 'dave@example.com' },
+        });
+        assert.strictEqual(cancelRes.status, 200);
+        const davePending = await (await req(base, '/plants/invites/pending', { user: 'dave@example.com' })).json();
+        assert.strictEqual(davePending.pendingInvites.length, 0);
+
+        // Owner's home now has 2 active members (owner + bob) and 0 pending invites
+        const ownerAfter = await (await req(base, '/plants/profile', { user: 'owner@example.com' })).json();
+        assert.deepStrictEqual(ownerAfter.homes[0].members, ['owner@example.com', 'bob@example.com']);
+        assert.deepStrictEqual(ownerAfter.homes[0].pendingInvites, []);
+    });
+});
+
 test('only the home creator can delete a home, and deletion cleans up all members', async () => {
     const ddb = createFakeDdb();
     await withServer(ddb, {}, async base => {
@@ -232,6 +331,15 @@ test('only the home creator can delete a home, and deletion cleans up all member
             method: 'POST',
             user: 'owner@example.com',
             body: { inviteEmail: 'member@example.com' },
+        });
+        await req(base, `/plants/invites/${home.homeId}/accept`, {
+            method: 'POST',
+            user: 'member@example.com',
+        });
+        await req(base, `/plants/homes/${home.homeId}/invite`, {
+            method: 'POST',
+            user: 'owner@example.com',
+            body: { inviteEmail: 'pending@example.com' },
         });
 
         // Invited member cannot delete the home
@@ -248,11 +356,13 @@ test('only the home creator can delete a home, and deletion cleans up all member
         });
         assert.strictEqual(ownerDel.status, 200);
 
-        // Both owner and member now have 0 homes
+        // Owner, accepted member, and pending invitee all cleaned up
         const ownerProfile = await (await req(base, '/plants/profile', { user: 'owner@example.com' })).json();
         const memberProfile = await (await req(base, '/plants/profile', { user: 'member@example.com' })).json();
+        const pendingProfile = await (await req(base, '/plants/profile', { user: 'pending@example.com' })).json();
         assert.strictEqual(ownerProfile.homes.length, 0);
         assert.strictEqual(memberProfile.homes.length, 0);
+        assert.strictEqual(pendingProfile.pendingInvites.length, 0);
     });
 });
 
@@ -269,6 +379,10 @@ test('invited member can leave a home while home creator cannot leave their own 
             method: 'POST',
             user: 'owner@example.com',
             body: { inviteEmail: 'member@example.com' },
+        });
+        await req(base, `/plants/invites/${home.homeId}/accept`, {
+            method: 'POST',
+            user: 'member@example.com',
         });
 
         // Creator cannot leave their own home

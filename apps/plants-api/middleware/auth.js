@@ -46,7 +46,9 @@ function createRequireHomeMiddleware(ddb) {
                 KeyConditionExpression: 'email = :email',
                 ExpressionAttributeValues: { ':email': req.user.email },
             }));
-            const memberships = (r.Items || []).filter(m => m.homeId !== 'PROFILE');
+            const memberships = (r.Items || []).filter(
+                m => m.homeId !== 'PROFILE' && m.status !== 'pending'
+            );
             if (memberships.length === 0) {
                 return res.status(403).json({ error: 'No home found for this user.' });
             }

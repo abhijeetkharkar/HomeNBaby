@@ -398,7 +398,7 @@ async function processPlantReminders() {
 
         if (item.homeId === 'PROFILE') {
             userProfiles.set(email, item);
-        } else {
+        } else if (item.status !== 'pending') {
             if (!userHomes.has(email)) userHomes.set(email, new Set());
             userHomes.get(email).add(item.homeId);
         }
