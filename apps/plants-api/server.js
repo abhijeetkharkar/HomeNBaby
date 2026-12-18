@@ -45,14 +45,18 @@ const verifier = JwtRsaVerifier.create({
     audience: USER_POOL_CLIENT_ID,
 });
 
-const sendEmail = async (to, subject, body) => {
+const sendEmail = async (to, subject, textBody, htmlBody) => {
     try {
+        const bodyObj = { Text: { Data: textBody, Charset: 'UTF-8' } };
+        if (htmlBody) {
+            bodyObj.Html = { Data: htmlBody, Charset: 'UTF-8' };
+        }
         await sesClient.send(new SendEmailCommand({
             Source: 'plants@abhijeetkharkar.com',
             Destination: { ToAddresses: [to] },
             Message: {
-                Subject: { Data: subject },
-                Body: { Text: { Data: body } },
+                Subject: { Data: subject, Charset: 'UTF-8' },
+                Body: bodyObj,
             },
         }));
     } catch (e) {
@@ -78,10 +82,11 @@ const requireHomeMiddleware = createRequireHomeMiddleware(ddb);
 
 app.get('/health', (req, res) => res.json({ ok: true }));
 
-// Authenticated routes: catalog, home profile, home creation/invite/delete, home plants, v2 logs
+// Authenticated routes: catalog, home profile, home creation/invite/delete, invites, home plants, v2 logs
 app.use('/plants/catalog', authMiddleware);
 app.use('/plants/profile', authMiddleware);
 app.use('/plants/homes', authMiddleware);
+app.use('/plants/invites', authMiddleware);
 app.use('/plants/my-plants', authMiddleware, requireHomeMiddleware);
 app.use('/plants/v2/logs', authMiddleware, requireHomeMiddleware);
 

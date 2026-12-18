@@ -6,7 +6,7 @@ import { ForgotPasswordForm } from './ForgotPasswordForm';
 import { ResetPasswordConfirmForm } from './ResetPasswordConfirmForm';
 
 export function AuthContainer() {
-  const { authStep, error, success, clearMessages, initialCheckLoading } = useAuth();
+  const { authStep, error, success, clearMessages, initialCheckLoading, inviteLinkContext } = useAuth();
 
   if (initialCheckLoading) {
     return (
@@ -52,6 +52,23 @@ export function AuthContainer() {
           </div>
 
           <div className="auth-body">
+            {inviteLinkContext && (
+              <div className="auth-invite-banner" role="status">
+                <div className="auth-invite-banner-title">
+                  🏡 You&rsquo;re invited to join{' '}
+                  <strong>&ldquo;{inviteLinkContext.homeName || 'a shared home'}&rdquo;</strong>
+                </div>
+                <div className="auth-invite-banner-sub">
+                  {inviteLinkContext.inviter
+                    ? `${inviteLinkContext.inviter} invited you. `
+                    : ''}
+                  {authStep === 'signUp'
+                    ? 'Create your account below to accept or decline the invitation.'
+                    : 'Sign in below to accept or decline the invitation.'}
+                </div>
+              </div>
+            )}
+
             {error && (
               <div className="auth-alert auth-alert-error" role="alert">
                 <span>{error}</span>

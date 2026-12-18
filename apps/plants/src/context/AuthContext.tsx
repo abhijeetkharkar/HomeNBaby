@@ -21,11 +21,55 @@ export type AuthStep =
   | 'forgotPassword'
   | 'confirmResetPassword';
 
+export interface InviteLinkContext {
+  inviteToken: string;
+  homeId: string;
+  mode: 'signup' | 'signin';
+  email?: string;
+  homeName?: string;
+  inviter?: string;
+}
+
+const INVITE_LINK_SS_KEY = 'plants-pending-invite-link';
+
+function readInitialInviteContext(): InviteLinkContext | null {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const inviteToken = params.get('invite') || params.get('inviteToken');
+    const homeId = params.get('homeId');
+    if (inviteToken && homeId) {
+      const modeParam = params.get('mode');
+      const ctx: InviteLinkContext = {
+        inviteToken,
+        homeId,
+        mode: modeParam === 'signup' ? 'signup' : 'signin',
+        email: params.get('email') || undefined,
+        homeName: params.get('homeName') || undefined,
+        inviter: params.get('inviter') || undefined,
+      };
+      sessionStorage.setItem(INVITE_LINK_SS_KEY, JSON.stringify(ctx));
+      // Clean invite query params from URL without reloading
+      const cleanUrl = `${window.location.pathname}${window.location.hash}`;
+      window.history.replaceState({}, document.title, cleanUrl);
+      return ctx;
+    }
+    const stored = sessionStorage.getItem(INVITE_LINK_SS_KEY);
+    if (stored) {
+      return JSON.parse(stored) as InviteLinkContext;
+    }
+  } catch {
+    // ignore URL/sessionStorage errors
+  }
+  return null;
+}
+
 interface AuthContextType {
   user: AuthUser | null;
   userEmail: string;
   authStep: AuthStep;
   email: string;
+  inviteLinkContext: InviteLinkContext | null;
+  clearInviteLinkContext: () => void;
   loading: boolean;
   initialCheckLoading: boolean;
   error: string | null;
@@ -83,15 +127,29 @@ function mapAuthError(err: unknown): string {
 }
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const [inviteLinkContext, setInviteLinkContext] = useState<InviteLinkContext | null>(() =>
+    readInitialInviteContext(),
+  );
   const [user, setUser] = useState<AuthUser | null>(null);
   const [userEmail, setUserEmail] = useState<string>('');
-  const [authStep, setAuthStep] = useState<AuthStep>('signIn');
-  const [email, setEmail] = useState<string>('');
+  const [authStep, setAuthStep] = useState<AuthStep>(() =>
+    inviteLinkContext?.mode === 'signup' ? 'signUp' : 'signIn',
+  );
+  const [email, setEmail] = useState<string>(() => inviteLinkContext?.email || '');
   const [savedPassword, setSavedPassword] = useState<string>('');
   const [loading, setLoading] = useState(false);
   const [initialCheckLoading, setInitialCheckLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
+
+  const clearInviteLinkContext = useCallback(() => {
+    setInviteLinkContext(null);
+    try {
+      sessionStorage.removeItem(INVITE_LINK_SS_KEY);
+    } catch {
+      // ignore
+    }
+  }, []);
 
   const clearMessages = useCallback(() => {
     setError(null);
@@ -333,6 +391,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         userEmail,
         authStep,
         email,
+        inviteLinkContext,
+        clearInviteLinkContext,
         loading,
         initialCheckLoading,
         error,

@@ -6,11 +6,21 @@ export interface HomeProfile {
   name: string;
   createdBy: string;
   members: string[];
+  pendingInvites?: string[];
   role: 'owner' | 'member';
   isDefault: boolean;
   onboardingComplete?: boolean;
   createdAt: string;
   joinedAt?: string;
+}
+
+export interface PendingHomeInvite {
+  homeId: string;
+  homeName: string;
+  invitedBy: string;
+  invitedByName: string;
+  inviteToken: string;
+  invitedAt?: string | null;
 }
 
 export interface UserAccountProfile {
@@ -41,8 +51,9 @@ const PLANTS_API_BASE =
 const ACTIVE_HOME_LS_KEY = 'plants-active-home-id';
 
 export function useHomeProfile() {
-  const { user, getIdToken } = useAuth();
+  const { user, getIdToken, clearInviteLinkContext } = useAuth();
   const [homes, setHomes] = useState<HomeProfile[]>([]);
+  const [pendingInvites, setPendingInvites] = useState<PendingHomeInvite[]>([]);
   const [userProfile, setUserProfile] = useState<UserAccountProfile>(DEFAULT_USER_PROFILE);
   const [activeHomeId, setActiveHomeIdState] = useState<string | null>(() => {
     try {
@@ -68,6 +79,7 @@ export function useHomeProfile() {
     const token = await getIdToken();
     if (!token) {
       setHomes([]);
+      setPendingInvites([]);
       setUserProfile(DEFAULT_USER_PROFILE);
       setLoading(false);
       return;
@@ -85,9 +97,11 @@ export function useHomeProfile() {
         email: string;
         userProfile?: UserAccountProfile;
         homes: HomeProfile[];
+        pendingInvites?: PendingHomeInvite[];
         defaultHomeId: string | null;
       } = await res.json();
       setHomes(data.homes || []);
+      setPendingInvites(data.pendingInvites || []);
       if (data.userProfile) {
         setUserProfile(data.userProfile);
       }
@@ -123,13 +137,16 @@ export function useHomeProfile() {
           email: string;
           userProfile?: UserAccountProfile;
           homes: HomeProfile[];
+          pendingInvites?: PendingHomeInvite[];
           defaultHomeId: string | null;
         } = await res.json();
         if (cancelled) return;
         setHomes(data.homes || []);
+        setPendingInvites(data.pendingInvites || []);
         if (data.userProfile) {
           setUserProfile(data.userProfile);
         }
+        clearInviteLinkContext();
         const saved = localStorage.getItem(ACTIVE_HOME_LS_KEY);
         const validSaved = data.homes.some(h => h.homeId === saved);
         const resolved = validSaved
@@ -145,7 +162,7 @@ export function useHomeProfile() {
     return () => {
       cancelled = true;
     };
-  }, [user, getIdToken, setActiveHomeId]);
+  }, [user, getIdToken, setActiveHomeId, clearInviteLinkContext]);
 
   const updateUserProfile = useCallback(
     async (next: Omit<UserAccountProfile, 'updatedAt'>): Promise<UserAccountProfile> => {
@@ -198,7 +215,13 @@ export function useHomeProfile() {
     async (
       homeId: string,
       inviteEmail: string,
-    ): Promise<{ success: boolean; userInSystem: boolean; members: string[] }> => {
+    ): Promise<{
+      success: boolean;
+      status?: 'pending';
+      userInSystem: boolean;
+      members: string[];
+      pendingInvites?: string[];
+    }> => {
       const token = await getIdToken();
       if (!token) throw new Error('Not authenticated');
       const res = await fetch(`${PLANTS_API_BASE}/plants/homes/${encodeURIComponent(homeId)}/invite`, {
@@ -217,6 +240,78 @@ export function useHomeProfile() {
       return data;
     },
     [getIdToken, refreshProfile],
+  );
+
+  const cancelInvite = useCallback(
+    async (homeId: string, inviteEmail: string): Promise<void> => {
+      const token = await getIdToken();
+      if (!token) throw new Error('Not authenticated');
+      const res = await fetch(
+        `${PLANTS_API_BASE}/plants/homes/${encodeURIComponent(homeId)}/invite/cancel`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ inviteEmail }),
+        },
+      );
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'Failed to cancel invitation');
+      }
+      await refreshProfile();
+    },
+    [getIdToken, refreshProfile],
+  );
+
+  const acceptInvite = useCallback(
+    async (homeId: string): Promise<HomeProfile> => {
+      const token = await getIdToken();
+      if (!token) throw new Error('Not authenticated');
+      const res = await fetch(
+        `${PLANTS_API_BASE}/plants/invites/${encodeURIComponent(homeId)}/accept`,
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        },
+      );
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'Failed to accept invitation');
+      }
+      clearInviteLinkContext();
+      await refreshProfile();
+      setActiveHomeId(homeId);
+      return data.home as HomeProfile;
+    },
+    [getIdToken, refreshProfile, setActiveHomeId, clearInviteLinkContext],
+  );
+
+  const declineInvite = useCallback(
+    async (homeId: string): Promise<void> => {
+      const token = await getIdToken();
+      if (!token) throw new Error('Not authenticated');
+      const res = await fetch(
+        `${PLANTS_API_BASE}/plants/invites/${encodeURIComponent(homeId)}/decline`,
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        },
+      );
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'Failed to decline invitation');
+      }
+      clearInviteLinkContext();
+      await refreshProfile();
+    },
+    [getIdToken, refreshProfile, clearInviteLinkContext],
   );
 
   const deleteHome = useCallback(
@@ -282,6 +377,7 @@ export function useHomeProfile() {
 
   return {
     homes,
+    pendingInvites,
     activeHome,
     activeHomeId: activeHome?.homeId || null,
     setActiveHomeId,
@@ -291,6 +387,9 @@ export function useHomeProfile() {
     error,
     createHome,
     inviteMember,
+    cancelInvite,
+    acceptInvite,
+    declineInvite,
     deleteHome,
     leaveHome,
     completeHomeOnboarding,

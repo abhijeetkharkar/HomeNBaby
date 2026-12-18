@@ -106,6 +106,7 @@ function App() {
   const { user, userEmail, initialCheckLoading, handleSignOut } = useAuth();
   const {
     homes,
+    pendingInvites,
     activeHome,
     activeHomeId,
     setActiveHomeId,
@@ -114,6 +115,9 @@ function App() {
     loading: homeLoading,
     createHome,
     inviteMember,
+    cancelInvite,
+    acceptInvite,
+    declineInvite,
     deleteHome,
     leaveHome,
     completeHomeOnboarding,
@@ -149,6 +153,12 @@ function App() {
   const [firstHomeName, setFirstHomeName] = useState('');
   const [creatingFirstHome, setCreatingFirstHome] = useState(false);
   const [firstHomeError, setFirstHomeError] = useState<string | null>(null);
+  const [inviteActionBusyId, setInviteActionBusyId] = useState<string | null>(null);
+  const [inviteBannerFeedback, setInviteBannerFeedback] = useState<{
+    type: 'success' | 'error';
+    text: string;
+  } | null>(null);
+  const [showCreateOwnWhileInvited, setShowCreateOwnWhileInvited] = useState(false);
 
   useEffect(() => {
     if (!showUserMenu) return;
@@ -404,6 +414,44 @@ function App() {
     }
   };
 
+  const handleAcceptInvite = async (homeId: string, homeName: string) => {
+    setInviteActionBusyId(homeId);
+    setInviteBannerFeedback(null);
+    try {
+      await acceptInvite(homeId);
+      setInviteBannerFeedback({
+        type: 'success',
+        text: `Welcome to "${homeName}"! Switched to your new shared home.`,
+      });
+    } catch (err: unknown) {
+      setInviteBannerFeedback({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Failed to accept invitation',
+      });
+    } finally {
+      setInviteActionBusyId(null);
+    }
+  };
+
+  const handleDeclineInvite = async (homeId: string, homeName: string) => {
+    setInviteActionBusyId(homeId);
+    setInviteBannerFeedback(null);
+    try {
+      await declineInvite(homeId);
+      setInviteBannerFeedback({
+        type: 'success',
+        text: `Declined invitation to "${homeName}".`,
+      });
+    } catch (err: unknown) {
+      setInviteBannerFeedback({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Failed to decline invitation',
+      });
+    } finally {
+      setInviteActionBusyId(null);
+    }
+  };
+
   if (initialCheckLoading || !user) {
     return <AuthContainer />;
   }
@@ -535,6 +583,65 @@ function App() {
         </div>
       </header>
 
+      {/* Invitation Feedback Toast */}
+      {inviteBannerFeedback && (
+        <div
+          className={`auth-alert ${
+            inviteBannerFeedback.type === 'error' ? 'auth-alert-error' : 'auth-alert-success'
+          }`}
+          style={{ marginBottom: '1rem' }}
+          role={inviteBannerFeedback.type === 'error' ? 'alert' : 'status'}
+        >
+          <span>{inviteBannerFeedback.text}</span>
+          <button
+            type="button"
+            className="auth-alert-close"
+            onClick={() => setInviteBannerFeedback(null)}
+            aria-label="Dismiss notification"
+          >
+            ✕
+          </button>
+        </div>
+      )}
+
+      {/* Scenario B: Existing user with >= 1 home sees top invitation banner */}
+      {!homeLoading && homes.length > 0 && pendingInvites.length > 0 && (
+        <div className="home-invite-banners-stack" role="region" aria-label="Pending home invitations">
+          {pendingInvites.map(inv => {
+            const isBusy = inviteActionBusyId === inv.homeId;
+            return (
+              <div key={inv.homeId} className="home-invite-banner">
+                <div className="home-invite-banner-text">
+                  <span className="home-invite-banner-icon">🏡</span>
+                  <div>
+                    <strong>{inv.invitedByName}</strong> invited you to join{' '}
+                    <strong>&ldquo;{inv.homeName}&rdquo;</strong>
+                  </div>
+                </div>
+                <div className="home-invite-banner-actions">
+                  <button
+                    type="button"
+                    className="btn-primary home-invite-btn"
+                    disabled={isBusy}
+                    onClick={() => handleAcceptInvite(inv.homeId, inv.homeName)}
+                  >
+                    {isBusy ? 'Working...' : '✓ Accept'}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-secondary home-invite-btn"
+                    disabled={isBusy}
+                    onClick={() => handleDeclineInvite(inv.homeId, inv.homeName)}
+                  >
+                    ✕ Decline
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
       {!homeLoading &&
         !plantsLoading &&
         activeHome &&
@@ -550,7 +657,60 @@ function App() {
         />
       )}
 
-      {!homeLoading && homes.length === 0 && (
+      {/* Scenario A: New user with 0 homes sees pending home invitation(s) first */}
+      {!homeLoading && homes.length === 0 && pendingInvites.length > 0 && (
+        <section className="home-invite-onboarding-card" role="region" aria-label="Home invitation">
+          <h3>🏡 You&rsquo;ve Been Invited to a Shared Home!</h3>
+          <p className="home-invite-onboarding-sub">
+            Accept an invitation below to join immediately, or decline to set up your own separate home.
+          </p>
+          <div className="home-invite-onboarding-list">
+            {pendingInvites.map(inv => {
+              const isBusy = inviteActionBusyId === inv.homeId;
+              return (
+                <div key={inv.homeId} className="home-invite-onboarding-item">
+                  <div>
+                    <div className="home-invite-onboarding-home">🌱 {inv.homeName}</div>
+                    <div className="home-invite-onboarding-meta">
+                      Invited by <strong>{inv.invitedByName}</strong>
+                      {inv.invitedBy && inv.invitedBy !== inv.invitedByName ? ` (${inv.invitedBy})` : ''}
+                    </div>
+                  </div>
+                  <div className="home-invite-banner-actions">
+                    <button
+                      type="button"
+                      className="btn-primary"
+                      disabled={isBusy}
+                      onClick={() => handleAcceptInvite(inv.homeId, inv.homeName)}
+                    >
+                      {isBusy ? 'Joining...' : '✓ Accept & Join Home'}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      disabled={isBusy}
+                      onClick={() => handleDeclineInvite(inv.homeId, inv.homeName)}
+                    >
+                      ✕ Decline
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+          {!showCreateOwnWhileInvited && (
+            <button
+              type="button"
+              className="home-invite-create-own-link"
+              onClick={() => setShowCreateOwnWhileInvited(true)}
+            >
+              Or create your own separate home too →
+            </button>
+          )}
+        </section>
+      )}
+
+      {!homeLoading && homes.length === 0 && (pendingInvites.length === 0 || showCreateOwnWhileInvited) && (
         <section className="first-home-setup-card">
           <h3>🏡 Welcome! Name Your Home &amp; Garden</h3>
           <p>
@@ -771,6 +931,7 @@ function App() {
           onSelectHome={setActiveHomeId}
           onCreateHome={createHome}
           onInviteMember={inviteMember}
+          onCancelInvite={cancelInvite}
           onDeleteHome={deleteHome}
           onLeaveHome={leaveHome}
           onClose={() => setShowHomeModal(false)}

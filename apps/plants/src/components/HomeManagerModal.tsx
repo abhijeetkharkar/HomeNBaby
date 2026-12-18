@@ -10,7 +10,14 @@ interface Props {
   onInviteMember: (
     homeId: string,
     inviteEmail: string,
-  ) => Promise<{ success: boolean; userInSystem: boolean; members: string[] }>;
+  ) => Promise<{
+    success: boolean;
+    status?: 'pending';
+    userInSystem: boolean;
+    members: string[];
+    pendingInvites?: string[];
+  }>;
+  onCancelInvite: (homeId: string, inviteEmail: string) => Promise<void>;
   onDeleteHome: (homeId: string) => Promise<void>;
   onLeaveHome: (homeId: string) => Promise<void>;
   onClose: () => void;
@@ -26,6 +33,7 @@ export function HomeManagerModal({
   onSelectHome,
   onCreateHome,
   onInviteMember,
+  onCancelInvite,
   onDeleteHome,
   onLeaveHome,
   onClose,
@@ -42,7 +50,8 @@ export function HomeManagerModal({
   const canCreateMoreHomes = homes.length < MAX_HOMES_PER_USER;
   const isOwner = activeHome ? activeHome.createdBy === userEmail : false;
   const memberCount = activeHome?.members?.length || 0;
-  const canInviteMore = memberCount < MAX_MEMBERS_PER_HOME;
+  const pendingList = activeHome?.pendingInvites || [];
+  const canInviteMore = memberCount + pendingList.length < MAX_MEMBERS_PER_HOME;
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -73,11 +82,26 @@ export function HomeManagerModal({
       setInviteEmail('');
       setMessage(
         res.userInSystem
-          ? 'Added to your home & notified by email!'
-          : 'Invitation email sent! They will see this home as soon as they sign up.',
+          ? 'Invitation email sent! They can accept or decline when they open Plants Tracker.'
+          : 'Invitation email sent! They can create an account and accept or decline the invite.',
       );
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Failed to invite member');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleCancelInvite = async (targetEmail: string) => {
+    if (!activeHome) return;
+    setBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      await onCancelInvite(activeHome.homeId, targetEmail);
+      setMessage(`Cancelled invitation for ${targetEmail}.`);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Failed to cancel invitation');
     } finally {
       setBusy(false);
     }
@@ -178,6 +202,23 @@ export function HomeManagerModal({
                     <span className="home-role-tag">
                       {m === activeHome.createdBy ? '👑 Creator' : '🌿 Family'}
                     </span>
+                  </li>
+                ))}
+                {pendingList.map(pendingEmail => (
+                  <li key={`pending-${pendingEmail}`} className="home-member-item home-member-pending">
+                    <span>{pendingEmail}</span>
+                    <div className="home-pending-actions">
+                      <span className="home-pending-tag">⏳ Pending</span>
+                      <button
+                        type="button"
+                        className="home-cancel-invite-btn"
+                        disabled={busy}
+                        onClick={() => handleCancelInvite(pendingEmail)}
+                        title="Cancel pending invitation"
+                      >
+                        Cancel
+                      </button>
+                    </div>
                   </li>
                 ))}
               </ul>
