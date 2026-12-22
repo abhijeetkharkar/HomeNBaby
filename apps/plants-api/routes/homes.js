@@ -6,6 +6,7 @@ const {
     PutCommand,
     DeleteCommand,
 } = require('@aws-sdk/lib-dynamodb');
+const { isAdminEmail } = require('../middleware/auth');
 
 const HOMES_TABLE = process.env.HOMES_TABLE_NAME || 'plants-homes';
 const USER_HOMES_TABLE = process.env.USER_HOMES_TABLE_NAME || 'plants-user-homes';
@@ -197,6 +198,7 @@ function createHomesRouter(ddb, { isUserInCognito, sendEmail } = {}) {
             const defaultHome = homes.find(h => h.isDefault) || homes[0] || null;
             res.json({
                 email,
+                isAdmin: isAdminEmail(email),
                 userProfile: normalizeUserProfile(profileRow),
                 homes,
                 pendingInvites,

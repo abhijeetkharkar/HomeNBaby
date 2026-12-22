@@ -155,6 +155,33 @@ Resources:
         - Key: Environment
           Value: !Ref Environment
 
+  # ── DynamoDB: user telemetry & live sessions (for Admin Analytics) ───────
+  PlantsTelemetryTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      TableName: 'plants-telemetry'
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: pk
+          AttributeType: S
+        - AttributeName: sk
+          AttributeType: S
+      KeySchema:
+        - AttributeName: pk
+          KeyType: HASH
+        - AttributeName: sk
+          KeyType: RANGE
+      TimeToLiveSpecification:
+        AttributeName: ttl
+        Enabled: true
+      Tags:
+        - Key: App
+          Value: plants-api
+        - Key: Environment
+          Value: !Ref Environment
+
   # ── Cognito Authentication ───────────────────────────────────────────────
   PlantsUserPool:
     Type: AWS::Cognito::UserPool
@@ -289,6 +316,19 @@ Resources:
                   - !GetAtt PlantsUserHomesTable.Arn
                   - !GetAtt PlantsHomePlantsTable.Arn
                   - !GetAtt PlantsCareLogsV2Table.Arn
+                  - !GetAtt PlantsTelemetryTable.Arn
+        - PolicyName: S3PlantImagesAccess
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:PutObject
+                  - s3:DeleteObject
+                Resource:
+                  - !Sub 'arn:aws:s3:::plants-catalog-images-${Environment}-${AWS::AccountId}/*'
+                  - !Sub 'arn:aws:s3:::plants-frontend-${Environment}-${AWS::AccountId}/plants/*'
         - PolicyName: CognitoAndSESAccess
           PolicyDocument:
             Version: '2012-10-17'
@@ -328,6 +368,10 @@ Resources:
           USER_HOMES_TABLE_NAME: 'plants-user-homes'
           HOME_PLANTS_TABLE_NAME: 'plants-home-plants'
           CARE_LOGS_V2_TABLE_NAME: 'plants-care-logs-v2'
+          TELEMETRY_TABLE_NAME: 'plants-telemetry'
+          ADMIN_EMAILS: 'abhijeetkharkar@gmail.com'
+          IMAGES_BUCKET_NAME: !Ref PlantsImagesBucket
+          FRONTEND_BUCKET_NAME: !Sub 'plants-frontend-${Environment}-${AWS::AccountId}'
           USER_POOL_ID: !Ref PlantsUserPool
           USER_POOL_CLIENT_ID: !Ref PlantsUserPoolClient
       Tags:
