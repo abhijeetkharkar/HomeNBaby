@@ -74,7 +74,36 @@ function createRequireHomeMiddleware(ddb) {
     };
 }
 
+function getAdminEmails() {
+    const raw = process.env.ADMIN_EMAILS || process.env.ADMIN_EMAIL || 'abhijeetkharkar@gmail.com';
+    return new Set(
+        String(raw)
+            .split(',')
+            .map(e => e.trim().toLowerCase())
+            .filter(Boolean)
+    );
+}
+
+function isAdminEmail(email) {
+    if (!email) return false;
+    return getAdminEmails().has(String(email).trim().toLowerCase());
+}
+
+function createRequireAdminMiddleware() {
+    return (req, res, next) => {
+        if (!req.user?.email) {
+            return res.status(401).json({ error: 'Authentication required' });
+        }
+        if (!isAdminEmail(req.user.email)) {
+            return res.status(403).json({ error: 'Admin access restricted to authorized administrators.' });
+        }
+        next();
+    };
+}
+
 module.exports = {
     createAuthMiddleware,
     createRequireHomeMiddleware,
+    createRequireAdminMiddleware,
+    isAdminEmail,
 };

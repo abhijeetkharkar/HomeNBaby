@@ -54,6 +54,7 @@ export function useHomeProfile() {
   const { user, getIdToken, clearInviteLinkContext } = useAuth();
   const [homes, setHomes] = useState<HomeProfile[]>([]);
   const [pendingInvites, setPendingInvites] = useState<PendingHomeInvite[]>([]);
+  const [isAdmin, setIsAdmin] = useState(false);
   const [userProfile, setUserProfile] = useState<UserAccountProfile>(DEFAULT_USER_PROFILE);
   const [activeHomeId, setActiveHomeIdState] = useState<string | null>(() => {
     try {
@@ -80,6 +81,7 @@ export function useHomeProfile() {
     if (!token) {
       setHomes([]);
       setPendingInvites([]);
+      setIsAdmin(false);
       setUserProfile(DEFAULT_USER_PROFILE);
       setLoading(false);
       return;
@@ -95,6 +97,7 @@ export function useHomeProfile() {
       }
       const data: {
         email: string;
+        isAdmin?: boolean;
         userProfile?: UserAccountProfile;
         homes: HomeProfile[];
         pendingInvites?: PendingHomeInvite[];
@@ -102,6 +105,7 @@ export function useHomeProfile() {
       } = await res.json();
       setHomes(data.homes || []);
       setPendingInvites(data.pendingInvites || []);
+      setIsAdmin(Boolean(data.isAdmin));
       if (data.userProfile) {
         setUserProfile(data.userProfile);
       }
@@ -135,6 +139,7 @@ export function useHomeProfile() {
         if (!res.ok || cancelled) return;
         const data: {
           email: string;
+          isAdmin?: boolean;
           userProfile?: UserAccountProfile;
           homes: HomeProfile[];
           pendingInvites?: PendingHomeInvite[];
@@ -143,6 +148,7 @@ export function useHomeProfile() {
         if (cancelled) return;
         setHomes(data.homes || []);
         setPendingInvites(data.pendingInvites || []);
+        setIsAdmin(Boolean(data.isAdmin));
         if (data.userProfile) {
           setUserProfile(data.userProfile);
         }
@@ -378,6 +384,7 @@ export function useHomeProfile() {
   return {
     homes,
     pendingInvites,
+    isAdmin,
     activeHome,
     activeHomeId: activeHome?.homeId || null,
     setActiveHomeId,

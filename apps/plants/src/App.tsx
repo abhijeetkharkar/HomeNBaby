@@ -17,9 +17,11 @@ import { HomeManagerModal } from './components/HomeManagerModal';
 import { UserSettingsModal } from './components/UserSettingsModal';
 import { OnboardingWizard } from './components/OnboardingWizard';
 import { AddPlantModal } from './components/AddPlantModal';
+import { AdminDashboard } from './components/AdminDashboard';
 import { AuthContainer } from './components/auth/AuthContainer';
 import { useAuth } from './context/AuthContext';
 import { useHomeProfile } from './hooks/useHomeProfile';
+import { useTelemetry } from './hooks/useTelemetry';
 
 type ExtendedGroup = PlantGroup | 'all';
 type TaskFilter = 'all' | 'water-due' | 'fert-due';
@@ -107,6 +109,7 @@ function App() {
   const {
     homes,
     pendingInvites,
+    isAdmin,
     activeHome,
     activeHomeId,
     setActiveHomeId,
@@ -136,9 +139,45 @@ function App() {
     permanentlyDeletePlant,
     addPlantsToHome,
     requestUnknownPlant,
+    refreshSettings,
   } = usePlantSettings(activeHomeId);
-  const { catalog, catalogLoading } = useCatalogPlants();
+  const { catalog, catalogLoading, refreshCatalog } = useCatalogPlants();
+  useTelemetry(Boolean(user));
   const loading = homeLoading || logsLoading || plantsLoading;
+
+  const [showAdminView, setShowAdminView] = useState<boolean>(
+    () => window.location.pathname.replace(/\/+$/, '') === '/admin',
+  );
+
+  useEffect(() => {
+    const onPopState = () => {
+      setShowAdminView(window.location.pathname.replace(/\/+$/, '') === '/admin');
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  const openAdminView = useCallback(() => {
+    setShowAdminView(true);
+    try {
+      if (window.location.pathname !== '/admin') {
+        window.history.pushState({}, '', '/admin');
+      }
+    } catch {
+      // ignore history errors
+    }
+  }, []);
+
+  const closeAdminView = useCallback(() => {
+    setShowAdminView(false);
+    try {
+      if (window.location.pathname === '/admin') {
+        window.history.pushState({}, '', '/');
+      }
+    } catch {
+      // ignore history errors
+    }
+  }, []);
 
   const [activeStatus, setActiveStatus] = useState<StatusFilter>('active');
   const [activeGroup, setActiveGroup] = useState<ExtendedGroup>('all');
@@ -456,6 +495,18 @@ function App() {
     return <AuthContainer />;
   }
 
+  if (isAdmin && showAdminView) {
+    return (
+      <AdminDashboard
+        onBack={closeAdminView}
+        onCatalogUpdated={() => {
+          void refreshCatalog();
+          void refreshSettings();
+        }}
+      />
+    );
+  }
+
   return (
     <div className="app-container">
       <header className="header">
@@ -531,6 +582,20 @@ function App() {
                     <span className="user-dropdown-icon">🏡</span>
                     <span>Home &amp; Family</span>
                   </button>
+
+                  {isAdmin && (
+                    <button
+                      type="button"
+                      className="user-dropdown-item"
+                      onClick={() => {
+                        setShowUserMenu(false);
+                        openAdminView();
+                      }}
+                    >
+                      <span className="user-dropdown-icon">🛡️</span>
+                      <span>Admin Dashboard</span>
+                    </button>
+                  )}
 
                   <div className="user-dropdown-divider" />
 
