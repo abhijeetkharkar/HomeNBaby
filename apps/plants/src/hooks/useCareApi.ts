@@ -20,6 +20,9 @@ export interface HomePlantDef extends PlantDef {
   potType?: 'self-watering' | 'standard';
   trackWatering?: boolean;
   groupOverride?: PlantGroup;
+  preferredFertilizer?: string;
+  preferredFertilizer2?: string;
+  trackFertilizer2?: boolean;
   deleted?: boolean;
 }
 
@@ -158,6 +161,9 @@ export interface PlantSettings {
   permanentlyDeletedIds: string[];
   trackWateringOverrides: Record<string, boolean>;
   groupOverrides?: Record<string, PlantGroup>;
+  preferredFertilizerOverrides: Record<string, string>;
+  preferredFertilizer2Overrides: Record<string, string>;
+  trackFertilizer2Overrides: Record<string, boolean>;
 }
 
 export function usePlantSettings(activeHomeId: string | null) {
@@ -205,12 +211,18 @@ export function usePlantSettings(activeHomeId: string | null) {
     const deletedPlantIds: string[] = [];
     const trackWateringOverrides: Record<string, boolean> = {};
     const groupOverrides: Record<string, PlantGroup> = {};
+    const preferredFertilizerOverrides: Record<string, string> = {};
+    const preferredFertilizer2Overrides: Record<string, string> = {};
+    const trackFertilizer2Overrides: Record<string, boolean> = {};
 
     for (const p of homePlants) {
       if (p.potType) potTypeOverrides[p.id] = p.potType;
       if (p.deleted) deletedPlantIds.push(p.id);
       if (typeof p.trackWatering === 'boolean') trackWateringOverrides[p.id] = p.trackWatering;
       if (p.groupOverride) groupOverrides[p.id] = p.groupOverride;
+      if (p.preferredFertilizer) preferredFertilizerOverrides[p.id] = p.preferredFertilizer;
+      if (p.preferredFertilizer2) preferredFertilizer2Overrides[p.id] = p.preferredFertilizer2;
+      if (typeof p.trackFertilizer2 === 'boolean') trackFertilizer2Overrides[p.id] = p.trackFertilizer2;
     }
 
     return {
@@ -219,13 +231,28 @@ export function usePlantSettings(activeHomeId: string | null) {
       permanentlyDeletedIds: [],
       trackWateringOverrides,
       groupOverrides,
+      preferredFertilizerOverrides,
+      preferredFertilizer2Overrides,
+      trackFertilizer2Overrides,
     };
   }, [homePlants]);
 
   const patchHomePlant = useCallback(
     async (
       plantId: string,
-      patch: Partial<Pick<HomePlantDef, 'potType' | 'trackWatering' | 'groupOverride' | 'deleted' | 'nickname'>>,
+      patch: Partial<
+        Pick<
+          HomePlantDef,
+          | 'potType'
+          | 'trackWatering'
+          | 'groupOverride'
+          | 'deleted'
+          | 'nickname'
+          | 'preferredFertilizer'
+          | 'preferredFertilizer2'
+          | 'trackFertilizer2'
+        >
+      >,
     ) => {
       if (!activeHomeId) return;
       setHomePlants(prev =>
@@ -323,6 +350,27 @@ export function usePlantSettings(activeHomeId: string | null) {
     [patchHomePlant],
   );
 
+  const setPreferredFertilizer = useCallback(
+    (plantId: string, preferredFertilizer: string) => {
+      patchHomePlant(plantId, { preferredFertilizer: preferredFertilizer.trim() });
+    },
+    [patchHomePlant],
+  );
+
+  const setPreferredFertilizer2 = useCallback(
+    (plantId: string, preferredFertilizer2: string) => {
+      patchHomePlant(plantId, { preferredFertilizer2: preferredFertilizer2.trim() });
+    },
+    [patchHomePlant],
+  );
+
+  const setTrackFertilizer2 = useCallback(
+    (plantId: string, trackFertilizer2: boolean) => {
+      patchHomePlant(plantId, { trackFertilizer2 });
+    },
+    [patchHomePlant],
+  );
+
   const addPlantsToHome = useCallback(
     async (
       items: Array<{
@@ -392,6 +440,9 @@ export function usePlantSettings(activeHomeId: string | null) {
     setTrackWatering,
     setPlantGroup,
     setPlantNickname,
+    setPreferredFertilizer,
+    setPreferredFertilizer2,
+    setTrackFertilizer2,
     softDeletePlant,
     restorePlant,
     permanentlyDeletePlant,

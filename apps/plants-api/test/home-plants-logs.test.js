@@ -369,5 +369,32 @@ test('environment variants: resolves indoor, outdoor-potted, and outdoor-garden 
         assert.strictEqual(plant.fertRecommendation2, 'Epsom salt');
         assert.strictEqual(plant.warning, undefined);
         assert.strictEqual(plant.selfWatering, undefined);
+
+        // Save per-plant preferredFertilizer (A OR B) and secondary booster toggle (A AND B)
+        const prefRes = await fetch(`${base}/plants/my-plants/tomato`, {
+            method: 'PATCH',
+            headers: { 'content-type': 'application/json', 'x-home-id': 'home-1' },
+            body: JSON.stringify({
+                preferredFertilizer: 'AgroThrive General',
+                preferredFertilizer2: 'Epsom salt',
+                trackFertilizer2: false,
+            }),
+        });
+        assert.strictEqual(prefRes.status, 200);
+        const prefPlant = (await prefRes.json()).plant;
+        assert.strictEqual(prefPlant.preferredFertilizer, 'AgroThrive General');
+        assert.strictEqual(prefPlant.preferredFertilizer2, 'Epsom salt');
+        assert.strictEqual(prefPlant.trackFertilizer2, false);
+
+        // Clear preferredFertilizer with empty string
+        const clearRes = await fetch(`${base}/plants/my-plants/tomato`, {
+            method: 'PATCH',
+            headers: { 'content-type': 'application/json', 'x-home-id': 'home-1' },
+            body: JSON.stringify({ preferredFertilizer: '', trackFertilizer2: true }),
+        });
+        assert.strictEqual(clearRes.status, 200);
+        const clearedPlant = (await clearRes.json()).plant;
+        assert.strictEqual(clearedPlant.preferredFertilizer, undefined);
+        assert.strictEqual(clearedPlant.trackFertilizer2, true);
     });
 });

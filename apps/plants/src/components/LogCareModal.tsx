@@ -1,11 +1,13 @@
 import React, { useState } from 'react';
 import type { PlantDef } from '../data/plants';
+import type { PlantFertMatch } from '../utils/fertilizerMatcher';
 
 
 interface Props {
   plant: PlantDef;
   defaultType: 'water' | 'fertilize' | 'fertilize-2';
   isWaterTrackingActive?: boolean;
+  fertMatch?: PlantFertMatch;
   onConfirm: (
     plantId: string,
     type: 'water' | 'fertilize' | 'fertilize-2',
@@ -21,16 +23,27 @@ function toLocalDatetimeString(date: Date): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
-export function LogCareModal({ plant, defaultType, isWaterTrackingActive = true, onConfirm, onClose }: Props) {
+export function LogCareModal({ plant, defaultType, isWaterTrackingActive = true, fertMatch, onConfirm, onClose }: Props) {
   const canWater = Boolean(plant.waterFreqDays && isWaterTrackingActive);
   const initialType = (!canWater && defaultType === 'water') ? 'fertilize' : defaultType;
+  const primaryActiveName = fertMatch?.primary.activeDisplayName || plant.fertRecommendation;
+  const secondaryActiveName = fertMatch?.secondary?.activeDisplayName || plant.fertRecommendation2;
+  const isSecondaryEnabled = fertMatch?.secondary ? fertMatch.secondary.enabled : true;
+
   const [type, setType] = useState<'water' | 'fertilize' | 'fertilize-2'>(initialType);
-  const [selectedFert, setSelectedFert] = useState<string>(plant.fertRecommendation);
+  const [selectedFert, setSelectedFert] = useState<string>(primaryActiveName);
   const [careDate, setCareDate] = useState<string>(() => toLocalDatetimeString(new Date()));
   const [notes, setNotes] = useState('');
   const [saving, setSaving] = useState(false);
 
-  const fertOptions = [plant.fertRecommendation, ...(plant.altFertilizers || [])];
+  const ownedNames = new Set((fertMatch?.primary.applicableOwned || []).map(o => o.name));
+  const fertOptions = Array.from(
+    new Set([
+      ...(fertMatch?.primary.applicableOwned || []).map(o => o.name),
+      plant.fertRecommendation,
+      ...(plant.altFertilizers || []),
+    ]),
+  );
 
   const setDatePreset = (daysAgo: number) => {
     const d = new Date();
@@ -43,7 +56,7 @@ export function LogCareModal({ plant, defaultType, isWaterTrackingActive = true,
     setSaving(true);
     let fertStr = undefined;
     if (type === 'fertilize') fertStr = selectedFert;
-    if (type === 'fertilize-2') fertStr = plant.fertRecommendation2;
+    if (type === 'fertilize-2') fertStr = secondaryActiveName;
     const isoTimestamp = careDate ? new Date(careDate).toISOString() : new Date().toISOString();
     await onConfirm(plant.id, type, fertStr, notes || undefined, isoTimestamp);
     setSaving(false);
@@ -85,20 +98,20 @@ export function LogCareModal({ plant, defaultType, isWaterTrackingActive = true,
                 type="button"
                 className={`toggle-btn ${type === 'fertilize' ? 'active' : ''}`}
                 onClick={() => setType('fertilize')}
-                title={plant.fertRecommendation}
+                title={primaryActiveName}
                 style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
               >
-                🌿 {plant.fertRecommendation}
+                🌿 {primaryActiveName}
               </button>
-              {plant.fertFreqDays2 && plant.fertRecommendation2 && (
+              {plant.fertFreqDays2 && secondaryActiveName && isSecondaryEnabled && (
                 <button
                   type="button"
                   className={`toggle-btn ${type === 'fertilize-2' ? 'active' : ''}`}
                   onClick={() => setType('fertilize-2')}
-                  title={plant.fertRecommendation2}
+                  title={secondaryActiveName}
                   style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
                 >
-                  🌿 {plant.fertRecommendation2}
+                  🌿 {secondaryActiveName}
                 </button>
               )}
             </div>
@@ -148,7 +161,7 @@ export function LogCareModal({ plant, defaultType, isWaterTrackingActive = true,
               >
                 {fertOptions.map(opt => (
                   <option key={opt} value={opt}>
-                    🧪 {opt}
+                    {ownedNames.has(opt) ? `✅ ${opt} (In Cabinet)` : `🧪 ${opt}`}
                   </option>
                 ))}
               </select>

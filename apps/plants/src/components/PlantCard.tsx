@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { resolvePlantVariant, type PlantDef, type PlantGroup } from '../data/plants';
 import type { CareLog } from '../hooks/useCareApi';
 import { computeUrgency } from '../hooks/useCareApi';
+import type { PlantFertMatch } from '../utils/fertilizerMatcher';
 
 interface Props {
   plant: PlantDef;
@@ -16,6 +17,10 @@ interface Props {
   effectiveGroup?: PlantGroup;
   onToggleGroup?: (plantId: string, group: PlantGroup) => void;
   onUpdateNickname?: (plantId: string, nickname: string) => void;
+  fertMatch?: PlantFertMatch;
+  onSelectPreferredFert?: (plantId: string, fertName: string) => void;
+  onSelectPreferredFert2?: (plantId: string, fertName: string) => void;
+  onToggleTrackFert2?: (plantId: string, track: boolean) => void;
   onDelete?: (plant: PlantDef) => void;
   onRestore?: (plant: PlantDef) => void;
   onPermanentDelete?: (plant: PlantDef) => void;
@@ -57,6 +62,10 @@ export function PlantCard({
   effectiveGroup,
   onToggleGroup,
   onUpdateNickname,
+  fertMatch,
+  onSelectPreferredFert,
+  onSelectPreferredFert2,
+  onToggleTrackFert2,
   onDelete,
   onRestore,
   onPermanentDelete,
@@ -86,10 +95,37 @@ export function PlantCard({
     ? computeUrgency(lastWater?.timestamp || null, effectiveWaterFreq)
     : null;
   const fertUrgency = computeUrgency(lastFert?.timestamp || null, activePlant.fertFreqDays);
-  
-  const fert2Urgency = activePlant.fertFreqDays2 
-    ? computeUrgency(lastFert2?.timestamp || null, activePlant.fertFreqDays2) 
-    : null;
+
+  const isFert2Enabled = fertMatch?.secondary ? fertMatch.secondary.enabled : true;
+  const fert2Urgency =
+    activePlant.fertFreqDays2 && isFert2Enabled
+      ? computeUrgency(lastFert2?.timestamp || null, activePlant.fertFreqDays2)
+      : null;
+
+  const primaryFertDisplay = fertMatch?.primary.activeDisplayName || activePlant.fertRecommendation;
+  const primaryFertIcon =
+    !fertMatch?.configured
+      ? '🧪'
+      : fertMatch.primary.status === 'owned-primary'
+      ? '✅'
+      : fertMatch.primary.status === 'owned-alt'
+      ? '🔄'
+      : '🛒';
+  const primaryFertTitle =
+    fertMatch?.configured && fertMatch.primary.status === 'owned-alt'
+      ? `Using ${primaryFertDisplay} from your cabinet (Ideal: ${activePlant.fertRecommendation})`
+      : fertMatch?.configured && fertMatch.primary.status === 'missing'
+      ? `${activePlant.fertRecommendation} — not in your fertilizer cabinet`
+      : primaryFertDisplay;
+
+  const secondaryFertDisplay =
+    fertMatch?.secondary?.activeDisplayName || activePlant.fertRecommendation2 || '';
+  const secondaryFertIcon =
+    !fertMatch?.configured
+      ? '🧪'
+      : fertMatch.secondary?.status === 'owned-primary'
+      ? '✅'
+      : '🛒';
 
   const frontWarningText =
     activePlant.warning ||
@@ -191,7 +227,9 @@ export function PlantCard({
               <div className="panel-row">
                 <div className="panel-row-header">
                   <div className="panel-row-left">
-                    <span className="panel-fert-name" title={activePlant.fertRecommendation}>🧪 {activePlant.fertRecommendation}</span>
+                    <span className="panel-fert-name" title={primaryFertTitle}>
+                      {primaryFertIcon} {primaryFertDisplay}
+                    </span>
                     <span className="panel-row-freq">{activePlant.fertFreqDays[0]}-{activePlant.fertFreqDays[1]}d</span>
                   </div>
                   <div className={`panel-row-status ${getStatusColorClass(fertUrgency.status)}`}>
@@ -200,15 +238,17 @@ export function PlantCard({
                 </div>
               </div>
 
-              {activePlant.fertFreqDays2 && (
+              {activePlant.fertFreqDays2 && isFert2Enabled && fert2Urgency && (
                 <div className="panel-row">
                   <div className="panel-row-header">
                     <div className="panel-row-left">
-                      <span className="panel-fert-name" title={activePlant.fertRecommendation2}>🧪 {activePlant.fertRecommendation2}</span>
+                      <span className="panel-fert-name" title={secondaryFertDisplay}>
+                        {secondaryFertIcon} {secondaryFertDisplay}
+                      </span>
                       <span className="panel-row-freq">{activePlant.fertFreqDays2[0]}-{activePlant.fertFreqDays2[1]}d</span>
                     </div>
-                    <div className={`panel-row-status ${getStatusColorClass(fert2Urgency!.status)}`}>
-                      {getStatusText(fert2Urgency!.daysUntil, fert2Urgency!.status)}
+                    <div className={`panel-row-status ${getStatusColorClass(fert2Urgency.status)}`}>
+                      {getStatusText(fert2Urgency.daysUntil, fert2Urgency.status)}
                     </div>
                   </div>
                 </div>
@@ -484,21 +524,103 @@ export function PlantCard({
               )}
 
               <div className="meta-item full-width">
-                <span className="meta-label">🧪 {activePlant.fertRecommendation}</span>
-                <span className="meta-val">Every {activePlant.fertFreqDays[0]}-{activePlant.fertFreqDays[1]} days</span>
+                <span className="meta-label">
+                  🧪 Primary Fertilizer (Every {activePlant.fertFreqDays[0]}-{activePlant.fertFreqDays[1]}d)
+                </span>
+                <div className="meta-val-block">
+                  <span className="meta-val">
+                    Ideal: {activePlant.fertRecommendation}
+                    {activePlant.altFertilizers && activePlant.altFertilizers.length > 0
+                      ? ` • Also good: ${activePlant.altFertilizers.join(', ')}`
+                      : ''}
+                  </span>
+                  {fertMatch?.configured && fertMatch.primary.applicableOwned.length > 0 && onSelectPreferredFert && (
+                    <div className="fert-card-selector" onClick={e => e.stopPropagation()}>
+                      <span className="meta-subtext">Choose from your cabinet (A or B):</span>
+                      <div className="pot-type-selector fert-radio-group" role="radiogroup" aria-label="Primary fertilizer from cabinet">
+                        {fertMatch.primary.applicableOwned.map(opt => {
+                          const isSelected = fertMatch.primary.activeDisplayName === opt.name;
+                          return (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              role="radio"
+                              aria-checked={isSelected}
+                              className={`pot-selector-btn fert-radio-pill ${isSelected ? 'active' : ''}`}
+                              onClick={() => onSelectPreferredFert(plant.id, opt.name)}
+                            >
+                              {isSelected ? '●' : '○'} {opt.name}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                  {fertMatch?.configured && fertMatch.primary.status === 'missing' && (
+                    <span className="meta-pill meta-pill-caution">
+                      🛒 Not in your cabinet — recommended: {activePlant.fertRecommendation}
+                    </span>
+                  )}
+                </div>
               </div>
-              
+
               {activePlant.fertFreqDays2 && activePlant.fertRecommendation2 && (
                 <div className="meta-item full-width">
-                  <span className="meta-label">🧪 {activePlant.fertRecommendation2}</span>
-                  <span className="meta-val">Every {activePlant.fertFreqDays2[0]}-{activePlant.fertFreqDays2[1]} days</span>
-                </div>
-              )}
-
-              {activePlant.altFertilizers && activePlant.altFertilizers.length > 0 && (
-                <div className="meta-item full-width">
-                  <span className="meta-label">🧪 Also Good</span>
-                  <span className="meta-val">{activePlant.altFertilizers.join(', ')}</span>
+                  <span className="meta-label">
+                    🧪 Secondary Booster (A + B • Every {activePlant.fertFreqDays2[0]}-{activePlant.fertFreqDays2[1]}d)
+                  </span>
+                  <div className="meta-val-block">
+                    <span className="meta-val">Ideal: {activePlant.fertRecommendation2}</span>
+                    {onToggleTrackFert2 && (
+                      <div className="pot-type-selector" onClick={e => e.stopPropagation()}>
+                        <button
+                          type="button"
+                          className={`pot-selector-btn ${isFert2Enabled ? 'active' : ''}`}
+                          onClick={() => onToggleTrackFert2(plant.id, true)}
+                        >
+                          ✅ Track Booster
+                        </button>
+                        <button
+                          type="button"
+                          className={`pot-selector-btn ${!isFert2Enabled ? 'active' : ''}`}
+                          onClick={() => onToggleTrackFert2(plant.id, false)}
+                        >
+                          ⏸️ Skip Booster
+                        </button>
+                      </div>
+                    )}
+                    {isFert2Enabled &&
+                      fertMatch?.configured &&
+                      fertMatch.secondary &&
+                      fertMatch.secondary.applicableOwned.length > 0 &&
+                      onSelectPreferredFert2 && (
+                        <div className="fert-card-selector" onClick={e => e.stopPropagation()}>
+                          <span className="meta-subtext">Booster from your cabinet:</span>
+                          <div className="pot-type-selector fert-radio-group" role="radiogroup" aria-label="Secondary booster from cabinet">
+                            {fertMatch.secondary.applicableOwned.map(opt => {
+                              const isSelected = fertMatch.secondary!.activeDisplayName === opt.name;
+                              return (
+                                <button
+                                  key={opt.id}
+                                  type="button"
+                                  role="radio"
+                                  aria-checked={isSelected}
+                                  className={`pot-selector-btn fert-radio-pill ${isSelected ? 'active' : ''}`}
+                                  onClick={() => onSelectPreferredFert2(plant.id, opt.name)}
+                                >
+                                  {isSelected ? '●' : '○'} {opt.name}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+                    {isFert2Enabled && fertMatch?.configured && fertMatch.secondary?.status === 'missing' && (
+                      <span className="meta-pill meta-pill-caution">
+                        🛒 Not in your cabinet — recommended: {activePlant.fertRecommendation2}
+                      </span>
+                    )}
+                  </div>
                 </div>
               )}
             </div>
