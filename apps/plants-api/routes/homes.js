@@ -16,6 +16,56 @@ const MAX_HOMES_PER_USER = 3;
 const MAX_MEMBERS_PER_HOME = 4;
 const PROFILE_SK = 'PROFILE';
 
+const VALID_CANONICAL_FERT_ROLES = new Set([
+    'schultz',
+    'espoma-indoor',
+    'agrothrive',
+    'espoma-garden-tone',
+    'bone-meal',
+    'blood-meal',
+    'epsom-salt',
+]);
+
+function sanitizeFertilizerCabinet(raw) {
+    if (!Array.isArray(raw)) return [];
+    const seen = new Set();
+    const out = [];
+    for (const item of raw) {
+        const slug = String(item ?? '').trim().toLowerCase();
+        if (!slug || !/^[a-z0-9-]{2,60}$/.test(slug)) continue;
+        if (seen.has(slug)) continue;
+        seen.add(slug);
+        out.push(slug);
+        if (out.length >= 50) break;
+    }
+    return out;
+}
+
+function sanitizeCustomFertilizers(raw) {
+    if (!Array.isArray(raw)) return [];
+    const seen = new Set();
+    const out = [];
+    for (const entry of raw) {
+        if (!entry || typeof entry !== 'object') continue;
+        const name = String(entry.name ?? '').trim().slice(0, 60);
+        const mappedToId = String(entry.mappedToId ?? '').trim().toLowerCase();
+        if (!name || !VALID_CANONICAL_FERT_ROLES.has(mappedToId)) continue;
+        const rawId = String(entry.id ?? '').trim().toLowerCase().replace(/[^a-z0-9-]+/g, '-').slice(0, 50);
+        const id = rawId && rawId.length >= 2 ? rawId : `custom-${randomUUID().slice(0, 8)}`;
+        if (seen.has(id)) continue;
+        seen.add(id);
+        const npk = String(entry.npk ?? '').trim().slice(0, 30);
+        out.push({
+            id,
+            name,
+            ...(npk ? { npk } : {}),
+            mappedToId,
+        });
+        if (out.length >= 30) break;
+    }
+    return out;
+}
+
 function isActiveMembership(item) {
     return Boolean(item && item.homeId !== PROFILE_SK && item.status !== 'pending');
 }
@@ -86,6 +136,8 @@ async function listEnrichedUserHomes(ddb, email, prefetchedRows) {
         homes.push({
             ...homeRes.Item,
             pendingInvites: Array.isArray(homeRes.Item.pendingInvites) ? homeRes.Item.pendingInvites : [],
+            fertilizerCabinet: Array.isArray(homeRes.Item.fertilizerCabinet) ? homeRes.Item.fertilizerCabinet : [],
+            customFertilizers: Array.isArray(homeRes.Item.customFertilizers) ? homeRes.Item.customFertilizers : [],
             role: m.role || (homeRes.Item.createdBy === email ? 'owner' : 'member'),
             isDefault: Boolean(m.isDefault),
             joinedAt: m.joinedAt,
@@ -413,6 +465,8 @@ function createHomesRouter(ddb, { isUserInCognito, sendEmail } = {}) {
                 createdBy: email,
                 members: [email],
                 pendingInvites: [],
+                fertilizerCabinet: [],
+                customFertilizers: [],
                 onboardingComplete: false,
                 createdAt: now,
             };
@@ -470,6 +524,12 @@ function createHomesRouter(ddb, { isUserInCognito, sendEmail } = {}) {
             if (typeof req.body?.name === 'string' && req.body.name.trim()) {
                 next.name = req.body.name.trim().slice(0, 60);
             }
+            if (Array.isArray(req.body?.fertilizerCabinet)) {
+                next.fertilizerCabinet = sanitizeFertilizerCabinet(req.body.fertilizerCabinet);
+            }
+            if (Array.isArray(req.body?.customFertilizers)) {
+                next.customFertilizers = sanitizeCustomFertilizers(req.body.customFertilizers);
+            }
 
             await ddb.send(new PutCommand({
                 TableName: HOMES_TABLE,
@@ -480,6 +540,8 @@ function createHomesRouter(ddb, { isUserInCognito, sendEmail } = {}) {
                 home: {
                     ...next,
                     pendingInvites: Array.isArray(next.pendingInvites) ? next.pendingInvites : [],
+                    fertilizerCabinet: Array.isArray(next.fertilizerCabinet) ? next.fertilizerCabinet : [],
+                    customFertilizers: Array.isArray(next.customFertilizers) ? next.customFertilizers : [],
                     role: membership.role || (next.createdBy === email ? 'owner' : 'member'),
                     isDefault: Boolean(membership.isDefault),
                     joinedAt: membership.joinedAt,

@@ -456,3 +456,48 @@ test('PUT /plants/profile saves user account settings without counting against t
         assert.strictEqual(getRes.homes.length, 3);
     });
 });
+
+test('PATCH /plants/homes/:homeId persists sanitized fertilizerCabinet and customFertilizers for home members only', async () => {
+    const ddb = createFakeDdb();
+    await withServer(ddb, {}, async base => {
+        const { home } = await (await req(base, '/plants/homes', {
+            method: 'POST',
+            user: 'owner@example.com',
+            body: { name: 'Jester Farms' },
+        })).json();
+        assert.deepStrictEqual(home.fertilizerCabinet, []);
+        assert.deepStrictEqual(home.customFertilizers, []);
+
+        // Stranger gets 403
+        const strangerRes = await req(base, `/plants/homes/${home.homeId}`, {
+            method: 'PATCH',
+            user: 'stranger@example.com',
+            body: { fertilizerCabinet: ['schultz'] },
+        });
+        assert.strictEqual(strangerRes.status, 403);
+
+        // Owner updates cabinet with duplicates, invalid slugs, and custom fertilizers
+        const patchRes = await req(base, `/plants/homes/${home.homeId}`, {
+            method: 'PATCH',
+            user: 'owner@example.com',
+            body: {
+                fertilizerCabinet: ['Schultz', 'schultz', 'in-vermicompost', 'INVALID SLUG!!', ''],
+                customFertilizers: [
+                    { id: 'my-fish', name: 'Alaska Fish Emulsion', npk: '5-1-1', mappedToId: 'agrothrive' },
+                    { id: 'bad-role', name: 'Unknown', mappedToId: 'not-a-role' },
+                ],
+            },
+        });
+        assert.strictEqual(patchRes.status, 200);
+        const updated = (await patchRes.json()).home;
+        assert.deepStrictEqual(updated.fertilizerCabinet, ['schultz', 'in-vermicompost']);
+        assert.strictEqual(updated.customFertilizers.length, 1);
+        assert.strictEqual(updated.customFertilizers[0].name, 'Alaska Fish Emulsion');
+        assert.strictEqual(updated.customFertilizers[0].mappedToId, 'agrothrive');
+
+        // Persisted on GET /plants/profile
+        const profile = await (await req(base, '/plants/profile', { user: 'owner@example.com' })).json();
+        assert.deepStrictEqual(profile.homes[0].fertilizerCabinet, ['schultz', 'in-vermicompost']);
+        assert.strictEqual(profile.homes[0].customFertilizers.length, 1);
+    });
+});

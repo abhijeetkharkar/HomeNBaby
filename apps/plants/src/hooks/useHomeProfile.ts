@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '../context/AuthContext';
+import type { CustomFertilizer } from '../data/fertilizers';
 
 export interface HomeProfile {
   homeId: string;
@@ -7,6 +8,8 @@ export interface HomeProfile {
   createdBy: string;
   members: string[];
   pendingInvites?: string[];
+  fertilizerCabinet?: string[];
+  customFertilizers?: CustomFertilizer[];
   role: 'owner' | 'member';
   isDefault: boolean;
   onboardingComplete?: boolean;
@@ -379,6 +382,49 @@ export function useHomeProfile() {
     [getIdToken, refreshProfile],
   );
 
+  const updateHomeFertilizers = useCallback(
+    async (
+      homeId: string,
+      fertilizerCabinet: string[],
+      customFertilizers: CustomFertilizer[],
+    ): Promise<void> => {
+      const token = await getIdToken();
+      if (!token) throw new Error('Not authenticated');
+
+      let snapshot: HomeProfile[] = [];
+      setHomes(prev => {
+        snapshot = prev;
+        return prev.map(h =>
+          h.homeId === homeId ? { ...h, fertilizerCabinet, customFertilizers } : h,
+        );
+      });
+
+      try {
+        const res = await fetch(`${PLANTS_API_BASE}/plants/homes/${encodeURIComponent(homeId)}`, {
+          method: 'PATCH',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ fertilizerCabinet, customFertilizers }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          throw new Error(data.error || 'Failed to update fertilizer cabinet');
+        }
+        if (data.home) {
+          setHomes(prev =>
+            prev.map(h => (h.homeId === homeId ? { ...h, ...data.home } : h)),
+          );
+        }
+      } catch (err) {
+        setHomes(snapshot);
+        throw err;
+      }
+    },
+    [getIdToken],
+  );
+
   const activeHome = homes.find(h => h.homeId === activeHomeId) || homes[0] || null;
 
   return {
@@ -400,6 +446,7 @@ export function useHomeProfile() {
     deleteHome,
     leaveHome,
     completeHomeOnboarding,
+    updateHomeFertilizers,
     refreshProfile,
   };
 }

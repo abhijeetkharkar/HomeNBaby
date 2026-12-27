@@ -6,12 +6,16 @@ import {
   computeUrgency,
   type PlantSettings,
 } from './hooks/useCareApi';
-import { PLANT_GROUPS } from './data/plants';
-import { FERTILIZERS } from './data/fertilizers';
-
+import { PLANT_GROUPS, resolvePlantVariant } from './data/plants';
 import type { PlantGroup, PlantDef } from './data/plants';
 import { PlantCard } from './components/PlantCard';
+import { FertilizerCabinetPanel } from './components/FertilizerCabinetPanel';
 import { LogCareModal } from './components/LogCareModal';
+import {
+  resolvePlantFertilizerMatch,
+  type CoveragePlantInput,
+  type PlantFertMatch,
+} from './utils/fertilizerMatcher';
 import { DeleteConfirmModal } from './components/DeleteConfirmModal';
 import { HomeManagerModal } from './components/HomeManagerModal';
 import { UserSettingsModal } from './components/UserSettingsModal';
@@ -28,6 +32,8 @@ type TaskFilter = 'all' | 'water-due' | 'fert-due';
 type StatusFilter = 'active' | 'deleted';
 type FertFilter =
   | 'all'
+  | 'in-cabinet'
+  | 'needs-fert'
   | 'schultz'
   | 'agrothrive'
   | 'espoma-garden-tone'
@@ -124,6 +130,7 @@ function App() {
     deleteHome,
     leaveHome,
     completeHomeOnboarding,
+    updateHomeFertilizers,
   } = useHomeProfile();
   const { latestLogs, logCare, loading: logsLoading } = useCareApi(activeHomeId);
   const {
@@ -134,6 +141,9 @@ function App() {
     setTrackWatering,
     setPlantGroup,
     setPlantNickname,
+    setPreferredFertilizer,
+    setPreferredFertilizer2,
+    setTrackFertilizer2,
     softDeletePlant,
     restorePlant,
     permanentlyDeletePlant,
@@ -243,6 +253,47 @@ function App() {
     return nonPermanentlyDeletedPlants.filter(p => settings.deletedPlantIds.includes(p.id)).length;
   }, [nonPermanentlyDeletedPlants, settings.deletedPlantIds]);
 
+  const cabinetIds = useMemo(
+    () => activeHome?.fertilizerCabinet || [],
+    [activeHome?.fertilizerCabinet],
+  );
+  const customFertilizers = useMemo(
+    () => activeHome?.customFertilizers || [],
+    [activeHome?.customFertilizers],
+  );
+  const cabinetCount = cabinetIds.length + customFertilizers.length;
+
+  const fertMatchByPlantId = useMemo(() => {
+    const map: Record<string, PlantFertMatch> = {};
+    for (const p of homePlants) {
+      const effectiveGrp = getEffectiveGroup(p, settings);
+      const resolved = resolvePlantVariant(p, effectiveGrp);
+      map[p.id] = resolvePlantFertilizerMatch(
+        resolved,
+        cabinetIds,
+        customFertilizers,
+        settings.preferredFertilizerOverrides[p.id],
+        settings.preferredFertilizer2Overrides[p.id],
+        settings.trackFertilizer2Overrides[p.id],
+      );
+    }
+    return map;
+  }, [homePlants, settings, cabinetIds, customFertilizers]);
+
+  const activeCoverageInputs = useMemo<CoveragePlantInput[]>(() => {
+    return nonPermanentlyDeletedPlants
+      .filter(p => !settings.deletedPlantIds.includes(p.id))
+      .map(p => {
+        const effectiveGrp = getEffectiveGroup(p, settings);
+        return {
+          plant: resolvePlantVariant(p, effectiveGrp),
+          preferredFertilizer: settings.preferredFertilizerOverrides[p.id],
+          preferredFertilizer2: settings.preferredFertilizer2Overrides[p.id],
+          trackFertilizer2: settings.trackFertilizer2Overrides[p.id],
+        };
+      });
+  }, [nonPermanentlyDeletedPlants, settings]);
+
   const visiblePlants = useMemo(() => {
     // 0. Base: exclude permanently deleted
     let list = homePlants.filter(p => !settings.permanentlyDeletedIds.includes(p.id));
@@ -297,7 +348,14 @@ function App() {
 
     // 4. Fertilizer Filtering
     if (activeFertFilter !== 'all') {
-      if (activeFertFilter === 'schultz') {
+      if (activeFertFilter === 'in-cabinet') {
+        list = list.filter(p => fertMatchByPlantId[p.id]?.isFullyCovered);
+      } else if (activeFertFilter === 'needs-fert') {
+        list = list.filter(p => {
+          const m = fertMatchByPlantId[p.id];
+          return m?.configured ? !m.isFullyCovered : true;
+        });
+      } else if (activeFertFilter === 'schultz') {
         list = list.filter(
           p =>
             p.fertRecommendation.toLowerCase().includes('schultz') ||
@@ -378,7 +436,16 @@ function App() {
     });
 
     return list;
-  }, [homePlants, activeGroup, activeTaskFilter, activeFertFilter, activeStatus, settings, latestLogs]);
+  }, [
+    homePlants,
+    activeGroup,
+    activeTaskFilter,
+    activeFertFilter,
+    activeStatus,
+    settings,
+    latestLogs,
+    fertMatchByPlantId,
+  ]);
 
   const handleOpenModal = useCallback(
     (plant: PlantDef, defaultType: 'water' | 'fertilize' | 'fertilize-2') => {
@@ -640,9 +707,11 @@ function App() {
           <button
             className={`fert-guide-toggle-btn ${showFertGuide ? 'active' : ''}`}
             onClick={() => setShowFertGuide(!showFertGuide)}
-            title="Toggle Fertilizer Application & Dosage Guide"
+            title="Manage your Fertilizer Cabinet & view Application Guide"
           >
-            <span>🧪 Fertilizer Guide</span>
+            <span>
+              🧪 {cabinetCount > 0 ? `Fertilizer Cabinet (${cabinetCount})` : 'Fertilizer Guide & Cabinet'}
+            </span>
             <span className="toggle-chevron">{showFertGuide ? '▲' : '▼'}</span>
           </button>
         </div>
@@ -807,36 +876,17 @@ function App() {
         </section>
       )}
 
-      {/* Collapsible Fertilizer Application Guide */}
+      {/* Collapsible Fertilizer Cabinet & Dosage Guide */}
       {showFertGuide && (
-        <section className="fert-guide-container">
-          <div className="fert-guide-header">
-            <h3>🧪 Fertilizer & Dosage Reference Guide</h3>
-            <p>Application rates, mixing ratios, and best practices for your plant inventory</p>
-          </div>
-          <div className="fert-guide-grid">
-            {FERTILIZERS.map(f => (
-              <div key={f.id} className="fert-guide-card">
-                <div className="fert-card-top">
-                  <h4 className="fert-card-name">{f.name}</h4>
-                  <div className="fert-badges">
-                    <span className="fert-npk-badge">NPK {f.npk}</span>
-                    <span className={`fert-type-badge fert-type-${f.type}`}>{f.type}</span>
-                  </div>
-                </div>
-                <div className="fert-card-row">
-                  <span className="fert-card-label">🥣 Dosage:</span>
-                  <span className="fert-card-val">{f.dosage}</span>
-                </div>
-                <div className="fert-card-row">
-                  <span className="fert-card-label">💧 Method:</span>
-                  <span className="fert-card-val">{f.applicationMethod}</span>
-                </div>
-                <p className="fert-card-desc">{f.description}</p>
-              </div>
-            ))}
-          </div>
-        </section>
+        <FertilizerCabinetPanel
+          homeId={activeHomeId}
+          homeName={activeHome?.name || 'Your Home'}
+          cabinetIds={cabinetIds}
+          customFertilizers={customFertilizers}
+          activePlants={activeCoverageInputs}
+          onSaveCabinet={updateHomeFertilizers}
+          onClose={() => setShowFertGuide(false)}
+        />
       )}
 
       {/* Filter Control Bar */}
@@ -899,6 +949,12 @@ function App() {
               onChange={e => setActiveFertFilter(e.target.value as FertFilter)}
             >
               <option value="all">🧪 All Fertilizers</option>
+              {cabinetCount > 0 && (
+                <>
+                  <option value="in-cabinet">✅ Covered by My Cabinet</option>
+                  <option value="needs-fert">🛒 Needs Fertilizer (Not in Cabinet)</option>
+                </>
+              )}
               <option value="schultz">🧪 Schultz (10-15-10)</option>
               <option value="agrothrive">🌿 AgroThrive Liquid</option>
               <option value="espoma-garden-tone">🌱 Espoma Garden-tone (3-4-4)</option>
@@ -933,6 +989,10 @@ function App() {
                 effectiveGroup={effectiveGrp}
                 onToggleGroup={setPlantGroup}
                 onUpdateNickname={setPlantNickname}
+                fertMatch={fertMatchByPlantId[plant.id]}
+                onSelectPreferredFert={setPreferredFertilizer}
+                onSelectPreferredFert2={setPreferredFertilizer2}
+                onToggleTrackFert2={setTrackFertilizer2}
                 isSelfWatering={settings.potTypeOverrides[plant.id] === 'self-watering'}
                 onTogglePotType={setPotType}
                 isWaterTrackingActive={
@@ -969,6 +1029,7 @@ function App() {
         <LogCareModal
           plant={modalPlant}
           defaultType={modalType}
+          fertMatch={fertMatchByPlantId[modalPlant.id]}
           isWaterTrackingActive={
             getEffectiveGroup(modalPlant, settings) === 'indoor'
               ? true

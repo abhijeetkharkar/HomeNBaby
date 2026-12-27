@@ -74,6 +74,9 @@ function mergeHomePlantWithCatalog(homeRow, catalogItem) {
         potType: homeRow.potType || 'standard',
         trackWatering: homeRow.trackWatering,
         groupOverride: homeRow.groupOverride,
+        preferredFertilizer: homeRow.preferredFertilizer,
+        preferredFertilizer2: homeRow.preferredFertilizer2,
+        trackFertilizer2: homeRow.trackFertilizer2,
         deleted: Boolean(homeRow.deleted),
         comingSoon: false,
         addedAt: homeRow.createdAt,
@@ -108,6 +111,9 @@ function buildComingSoonPlant(homeRow) {
         potType: homeRow.potType || 'standard',
         trackWatering: homeRow.trackWatering,
         groupOverride: homeRow.groupOverride,
+        preferredFertilizer: homeRow.preferredFertilizer,
+        preferredFertilizer2: homeRow.preferredFertilizer2,
+        trackFertilizer2: homeRow.trackFertilizer2,
         deleted: Boolean(homeRow.deleted),
         comingSoon: true,
         addedAt: homeRow.createdAt,
@@ -348,6 +354,19 @@ function createHomePlantsRouter(ddb) {
             }
             if (VALID_GROUPS.has(updates.groupOverride)) {
                 next.groupOverride = updates.groupOverride;
+            }
+            if ('preferredFertilizer' in updates) {
+                const pref = String(updates.preferredFertilizer ?? '').trim().slice(0, 80);
+                if (pref) next.preferredFertilizer = pref;
+                else delete next.preferredFertilizer;
+            }
+            if ('preferredFertilizer2' in updates) {
+                const pref2 = String(updates.preferredFertilizer2 ?? '').trim().slice(0, 80);
+                if (pref2) next.preferredFertilizer2 = pref2;
+                else delete next.preferredFertilizer2;
+            }
+            if (typeof updates.trackFertilizer2 === 'boolean') {
+                next.trackFertilizer2 = updates.trackFertilizer2;
             }
             if (typeof updates.deleted === 'boolean') {
                 next.deleted = updates.deleted;

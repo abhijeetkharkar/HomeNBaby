@@ -3436,3 +3436,458 @@ body {
     grid-template-columns: 1fr;
   }
 }
+
+
+/* ─── Fertilizer Cabinet & Global Directory Panel ─────────────────────────── */
+.fert-cabinet-panel {
+  background: #ffffff;
+  border: 1px solid rgba(46, 167, 111, 0.22);
+  border-radius: 16px;
+  padding: 1.15rem 1.25rem;
+  margin-bottom: 1.25rem;
+  box-shadow: 0 4px 18px rgba(46, 167, 111, 0.08);
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.fert-cabinet-panel .fert-guide-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.85rem;
+}
+
+.fert-guide-title {
+  margin: 0;
+  font-size: 1.1rem;
+  color: var(--text-dark, #1d3527);
+}
+
+.fert-cabinet-subtitle {
+  margin: 0.2rem 0 0;
+  font-size: 0.82rem;
+  color: var(--text-muted, #647b6a);
+}
+
+.fert-guide-close {
+  background: #f4fdf8;
+  border: 1px solid rgba(46, 167, 111, 0.22);
+  color: #1d3527;
+  border-radius: 8px;
+  padding: 0.35rem 0.6rem;
+  cursor: pointer;
+  font-size: 0.9rem;
+  flex-shrink: 0;
+}
+
+.fert-guide-close:hover {
+  background: #e6f7ec;
+}
+
+.fert-cabinet-tabs {
+  display: flex;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+  flex-wrap: wrap;
+}
+
+.fert-cabinet-tab {
+  border: 1px solid rgba(46, 167, 111, 0.25);
+  background: #f4fdf8;
+  color: #1d3527;
+  border-radius: 10px;
+  padding: 0.45rem 0.85rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.fert-cabinet-tab.active {
+  background: #2ea76f;
+  color: #ffffff;
+  border-color: #2ea76f;
+}
+
+.fert-cabinet-error {
+  background: #fef2f2;
+  color: #b91c1c;
+  border: 1px solid #fecaca;
+  border-radius: 10px;
+  padding: 0.55rem 0.8rem;
+  font-size: 0.83rem;
+  margin-bottom: 0.85rem;
+}
+
+.fert-cabinet-body {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.fert-coverage-box {
+  background: #f4fdf8;
+  border: 1px solid rgba(46, 167, 111, 0.2);
+  border-radius: 12px;
+  padding: 0.9rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.fert-coverage-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: #1d3527;
+}
+
+.fert-coverage-pct {
+  color: #2ea76f;
+  font-weight: 700;
+  font-size: 0.95rem;
+}
+
+.fert-coverage-bar-track {
+  width: 100%;
+  height: 9px;
+  background: rgba(46, 167, 111, 0.16);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.fert-coverage-bar-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #2ea76f, #1f8a58);
+  border-radius: 999px;
+  transition: width 0.25s ease;
+}
+
+.fert-coverage-complete {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: #166534;
+}
+
+.fert-shopping-advisor {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin-top: 0.2rem;
+}
+
+.fert-shopping-title {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: #1d3527;
+}
+
+.fert-shopping-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.fert-shopping-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  background: #ffffff;
+  border: 1px solid rgba(46, 167, 111, 0.2);
+  border-radius: 10px;
+  padding: 0.6rem 0.75rem;
+  flex-wrap: wrap;
+}
+
+.fert-shopping-item-main {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.55rem;
+  min-width: 0;
+  flex: 1;
+}
+
+.fert-shopping-rank {
+  background: #e6f7ec;
+  color: #166534;
+  font-weight: 700;
+  font-size: 0.78rem;
+  padding: 0.2rem 0.45rem;
+  border-radius: 6px;
+  flex-shrink: 0;
+}
+
+.fert-shopping-info {
+  min-width: 0;
+}
+
+.fert-shopping-name {
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: #1d3527;
+}
+
+.fert-shopping-role {
+  font-weight: 500;
+  color: #647b6a;
+  font-size: 0.78rem;
+}
+
+.fert-shopping-plants {
+  font-size: 0.78rem;
+  color: #647b6a;
+  margin-top: 0.15rem;
+  line-height: 1.35;
+}
+
+.fert-shopping-add-btn {
+  background: #2ea76f;
+  color: #ffffff;
+  border: none;
+  border-radius: 8px;
+  padding: 0.38rem 0.7rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.fert-shopping-add-btn:hover {
+  background: #248a5b;
+}
+
+.fert-section-label {
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #647b6a;
+  margin-bottom: 0.4rem;
+}
+
+.fert-owned-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.fert-owned-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  background: #e6f7ec;
+  color: #14532d;
+  border: 1px solid rgba(46, 167, 111, 0.32);
+  border-radius: 999px;
+  padding: 0.3rem 0.65rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.fert-owned-chip-remove {
+  background: none;
+  border: none;
+  color: #14532d;
+  cursor: pointer;
+  font-size: 0.78rem;
+  padding: 0 0.15rem;
+  line-height: 1;
+}
+
+.fert-directory-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.fert-region-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.fert-region-pill {
+  background: #f8faf9;
+  border: 1px solid rgba(46, 167, 111, 0.22);
+  color: #1d3527;
+  border-radius: 999px;
+  padding: 0.3rem 0.68rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.fert-region-pill.active {
+  background: #1d3527;
+  color: #ffffff;
+  border-color: #1d3527;
+}
+
+.fert-search-row {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.fert-search-input {
+  flex: 1;
+  min-width: 180px;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid rgba(46, 167, 111, 0.28);
+  border-radius: 10px;
+  font-size: 0.85rem;
+  background: #ffffff;
+  color: #1d3527;
+  box-sizing: border-box;
+}
+
+.fert-custom-toggle-btn {
+  background: #f4fdf8;
+  border: 1px solid rgba(46, 167, 111, 0.35);
+  color: #1d3527;
+  border-radius: 10px;
+  padding: 0.5rem 0.85rem;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.fert-custom-form {
+  background: #f4fdf8;
+  border: 1px dashed rgba(46, 167, 111, 0.45);
+  border-radius: 12px;
+  padding: 0.8rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.fert-custom-form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 0.5rem;
+}
+
+.fert-custom-form-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.fert-custom-save-btn {
+  padding: 0.45rem 0.9rem;
+  font-size: 0.83rem;
+}
+
+.fert-preset-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  gap: 0.55rem;
+  max-height: 360px;
+  overflow-y: auto;
+  padding-right: 0.2rem;
+}
+
+.fert-preset-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.55rem;
+  padding: 0.65rem 0.75rem;
+  border: 1px solid rgba(46, 167, 111, 0.2);
+  border-radius: 10px;
+  background: #ffffff;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.fert-preset-card:hover {
+  border-color: #2ea76f;
+}
+
+.fert-preset-card.owned {
+  background: #f4fdf8;
+  border-color: #2ea76f;
+}
+
+.fert-preset-card input[type='checkbox'] {
+  margin-top: 0.2rem;
+  accent-color: #2ea76f;
+  flex-shrink: 0;
+}
+
+.fert-preset-content {
+  min-width: 0;
+  flex: 1;
+}
+
+.fert-preset-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+
+.fert-preset-name {
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: #1d3527;
+}
+
+.fert-preset-meta {
+  font-size: 0.76rem;
+  color: #647b6a;
+  margin-top: 0.2rem;
+  line-height: 1.35;
+}
+
+.fert-preset-empty {
+  grid-column: 1 / -1;
+  text-align: center;
+  padding: 1.25rem;
+  font-size: 0.84rem;
+  color: #647b6a;
+}
+
+.fert-role-owned-pill {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: #166534;
+  margin-left: 0.35rem;
+}
+
+/* Per-Card A OR B / A AND B Radio Pill Selector */
+.fert-card-selector {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  margin-top: 0.25rem;
+}
+
+.fert-radio-group {
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.fert-radio-pill {
+  font-size: 0.74rem;
+  padding: 0.28rem 0.55rem;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 640px) {
+  .fert-cabinet-panel {
+    padding: 0.9rem;
+  }
+  .fert-preset-grid {
+    grid-template-columns: 1fr;
+  }
+}
